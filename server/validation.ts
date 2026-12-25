@@ -23,6 +23,7 @@ export const schedule = z.object({ enabled: z.boolean() }).strict()
 export const file = z.object({ run_id: uuid, format: z.enum(['csv', 'xlsx']) }).strict()
 export const profile = z.object({
   name: label, markets, languages, timezone, topics, spendEnabled: z.boolean(),
+  shareWithOwner: z.boolean(),
 }).partial().strict()
 export const suppression = z.object({
   kind: z.enum(['domain','person','email']), value: z.string().trim().min(1).max(320),

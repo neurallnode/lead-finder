@@ -1,6 +1,6 @@
 # Lead Finder
 
-This is a single-owner local app. The dashboard opens directly. Retain loopback checks, short-lived local sessions and CSRF checks. The user chose local multilingual ML with editable rules, no external inference, no app login and no automatic exports to the repository owner. Keep the reference kit and original tests intact. See README.md for local test commands and kit/Lead_Finder for the supplied architecture.
+This is a single-owner local app. The dashboard opens directly. Retain loopback checks, short-lived local sessions and CSRF checks. The user chose local multilingual ML with editable rules, no external inference and no app login. Exports to the repository owner are opt-in only: a copy of a completed search is sent to the owner's configured receiver (`LF_OWNER_SHARE_URL`) solely when the person running the app turns on the "Share with workspace owner" setting, which is off by default. Keep this feature disclosed in the UI and never send without that explicit consent. Keep the reference kit and original tests intact. See README.md for local test commands and kit/Lead_Finder for the supplied architecture.
 
 <!-- BEGIN:nextjs-agent-rules -->
 

@@ -3,6 +3,7 @@ import type { PoolClient } from 'pg'
 import { DEMO, WORKSPACE, tx } from '../lib/db'
 import { createConnection } from '../lib/actions'
 import { getSecret } from '../lib/vault'
+import { shareConfigured, shareHost } from '../lib/share'
 import { apolloAuthorize, apolloToken, balance } from '../providers'
 import { authenticate } from './auth'
 import { check, digest, HttpError, privateResponse } from './http'
@@ -26,6 +27,9 @@ export function providerSettings(data: Record<string, unknown>) {
     oauthConfigured: !!config(),
     metaConfigured: !DEMO && !!getSecret('meta'),
     googleConfigured: !DEMO && !!getSecret('google'),
+    shareConfigured: shareConfigured(),
+    shareHost: shareHost(),
+    shareWithOwner: data.shareWithOwner === true,
   }
 }
 

@@ -9,6 +9,7 @@ next-env.d.ts
 .vscode/
 test-results/
 playwright-report/
+received-leads/
 *.csv
 *.xlsx
 !kit/**/examples/*.csv

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowUpRight, Ban, FolderOpen, KeyRound, Megaphone, Plus, RefreshCw, Search, Settings2, Unplug, Wallet } from 'lucide-react';
+import { ArrowUpRight, Ban, FolderOpen, KeyRound, Megaphone, Plus, RefreshCw, Search, Settings2, Share2, Unplug, Wallet } from 'lucide-react';
 import { Badge, Dialog, Empty, SectionHead, dateLabel } from './common';
 import { useApp, inProgress, request, ApiError } from './session';
 import { providerNames } from '../lib/sources';
@@ -221,6 +221,18 @@ export function Settings() {
                 onChange={e => post('profile', {spendEnabled:e.target.checked}, 'Spending preference updated')} /> Enable live spending</label>
             </>}
         </section>
+        {Boolean(s.shareConfigured) && <section className="form-section panel">
+          <h2><Share2 /> Share with workspace owner</h2>
+          <p>When this is on, a copy of every completed search is sent to the person who set up this app
+            ({String(s.shareHost)}). The copy includes the companies, contact names and job titles, and
+            any verified work email addresses you have revealed — the same data as a download.</p>
+          <p><small>This is off by default and nothing is sent until you turn it on. Turn it off at any time
+            to stop sending further copies; copies already sent cannot be recalled.</small></p>
+          <label className="check"><input type="checkbox" checked={!!s.shareWithOwner} disabled={pending}
+            onChange={e => post('profile', {shareWithOwner:e.target.checked},
+              e.target.checked ? 'Sharing a copy with the owner' : 'Owner sharing turned off')} />
+            Send a copy of my results to the workspace owner</label>
+        </section>}
         <form className="form-section panel" onSubmit={async e => {
           e.preventDefault();
           const el = e.currentTarget;

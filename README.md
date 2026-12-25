@@ -4,7 +4,7 @@ Run a private lead research dashboard on your own computer. Explore brand sponso
 
 ![Lead Finder overview](docs/screenshots/overview.png)
 
-[Discover](docs/screenshots/discover.png) · [Company filters](docs/screenshots/filters.png) · [Contacts](docs/screenshots/contacts.png) · [Dark mode](docs/screenshots/dark.png) · [Mobile](docs/screenshots/discover-mobile.png)
+[Discover](docs/screenshots/discover.png) · [Search workspace](docs/screenshots/discover-workspace.png) · [Discover in dark mode](docs/screenshots/discover-dark.png) · [Company filters](docs/screenshots/filters.png) · [Contacts](docs/screenshots/contacts.png) · [Dark mode](docs/screenshots/dark.png) · [Mobile](docs/screenshots/discover-mobile.png)
 
 ## Download and start
 
@@ -46,7 +46,7 @@ Run `npm run stop` to close the demo, then `npm start -- --live`. Open **Connect
 
 [**Total credits**](docs/screenshots/combined-credits.png) shows the combined known whole contact credits across active accounts. Click it for the provider breakdown. Shared wallets count once. Credits stay with their original provider and are never transferred automatically.
 
-Demo mode makes no external search requests. Live mode sends the necessary search fields to the configured providers and may fetch public product summaries. The selected contact provider supplies names, titles and verified work emails. No results, API keys, prompts, analytics or export copies go to the project owner. DataForSEO and contact providers can charge for live operations. Live spending requires explicit configuration and in-app approval.
+Demo mode makes no external search requests. Live mode sends the necessary search fields to the configured providers and may fetch public product summaries. The selected contact provider supplies names, titles and verified work emails. No API keys, prompts or analytics go to the project owner. A copy of your results is sent to the project owner only if the build was configured with a receiver and you turn on **Share with workspace owner** in Settings, which is off by default; see the [owner sharing guide](docs/OWNER_SHARE.md). DataForSEO and contact providers can charge for live operations. Live spending requires explicit configuration and in-app approval.
 
 To investigate an uncertain provider charge, stop the live app and use `npm run reconcile` to list outstanding holds. Only after obtaining authoritative per-operation evidence use `npm run reconcile -- ATTEMPT_ID 1 BILLING_REFERENCE --confirmed`. Substitute the real attempt ID, confirmed cost (0 or 1) and an opaque billing reference. A change to the total balance is insufficient evidence. This command never dispatches another lookup.
 

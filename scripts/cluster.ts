@@ -59,6 +59,7 @@ export async function cluster(mode:'demo'|'live'|'test'){
   }
   await client.query(sql('database/004_observations.sql'))
    await client.query(sql('database/005_providers.sql'))
+   await client.query(sql('database/006_share.sql'))
   // Passwords are newly generated hex strings, only held for this process tree.
   await client.query("ALTER ROLE lf_web PASSWORD '"+web+"'; ALTER ROLE lf_jobs PASSWORD '"+jobs+"'")
  }catch(error){await client.end(); await stop();throw error}

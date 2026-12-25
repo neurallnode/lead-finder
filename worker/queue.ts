@@ -8,6 +8,7 @@ import {ProviderError} from '../providers'
 import {checkDue,credential} from './grants'
 import {research,candidates,owned} from './research'
 import {charge,creditNotice,uncertain,voidAttempt} from './ledger'
+import {maybeShare} from './share'
 
 export type Job={
  id:string;run_id:string;stage:string;connection_id:string;lease_token:string
@@ -77,6 +78,8 @@ export async function tick(){
   else throw new ProviderError('invalid_stage')
  }catch(e){await fail(j,e)}
  finally{clearInterval(timer)}
+ // Deliver a copy to the owner if the run just completed and sharing is on.
+ await maybeShare(j.run_id)
  return true
 }
 export async function recover(){
