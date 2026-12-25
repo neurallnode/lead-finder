@@ -1,0 +1,21 @@
+{
+  "now": "2026-12-25T00:00:00Z",
+  "brand": "Cutroom AI",
+  "domain": "cutroom.example",
+  "discovery": {
+    "companyConfirmed": true,
+    "market": "target",
+    "categoryFit": true,
+    "deal": "paid_sponsorship",
+    "facts": [
+      {"id":"s-1","source":"google","url":"https://campaign.example/post","eventDate":"2026-12-11","paid":true,"campaignId":"promo01","formatMatch":true},
+      {"id":"ad-1","source":"meta","url":"https://ads.example/ad-1","relevantMarket":true,"activeAd":true,"checkedAt":"2026-12-24"}
+    ]
+  },
+  "people": [
+    {"id":"p1","title":"Creator Partnerships Manager","organization":{"name":"Cutroom AI"},"currentEmployerConfirmed":true,"has_email":true},
+    {"id":"p2","title":"APAC Brand Lead","organization":{"name":"Cutroom AI"},"currentEmployerConfirmed":true,"has_email":true},
+    {"id":"p3","title":"Influencer Marketing Lead","organization":{"name":"Previous AI"},"currentEmployerConfirmed":false,"has_email":true}
+  ],
+  "normalizedResponse":{"source":"apollo","person":"p1","type":"work","currentEmployerDomain":"cutroom.example","status":"verified","email":"fictional@cutroom.example"}
+}

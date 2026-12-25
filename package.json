@@ -1,0 +1,57 @@
+{
+  "name": "lead-finder-local",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.14"
+  },
+  "scripts": {
+    "setup": "npm ci --ignore-scripts --no-audit --no-fund && node --import tsx scripts/model.ts --optional && node --import tsx scripts/launch.ts setup",
+    "model": "tsx scripts/model.ts",
+    "test:model": "tsx tests/model.ts",
+    "dev": "tsx scripts/launch.ts dev",
+    "start": "tsx scripts/launch.ts start",
+    "stop": "node scripts/stop.mjs",
+    "build": "node scripts/build.mjs",
+    "vault": "tsx scripts/vault.ts",
+    "reconcile": "tsx scripts/reconcile.ts",
+    "test": "node --test kit/Lead_Finder/reference/*.test.mjs && node --import tsx --test tests/*.test.ts server/*.test.ts",
+    "test:integration": "tsx scripts/launch.ts integration",
+    "test:db": "tsx scripts/launch.ts test",
+    "test:browser": "tsx tests/browser.ts",
+    "lint": "eslint app components lib providers scripts server tests worker",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fontsource-variable/familjen-grotesk": "6.0.0",
+    "@fontsource-variable/inter": "^5.2.5",
+    "@huggingface/tokenizers": "0.3.0",
+    "@napi-rs/keyring": "2.1.3",
+    "cheerio": "1.1.2",
+    "cron-parser": "^5.3.0",
+    "embedded-postgres": "19.0.0-beta.20",
+    "exceljs": "4.4.0",
+    "ipaddr.js": "^2.2.0",
+    "lucide-react": "^0.563.0",
+    "next": "16.5.3",
+    "onnxruntime-node": "1.22.0",
+    "pg": "^8.16.3",
+    "react": "^19.2.1",
+    "react-dom": "^19.2.1",
+    "tsx": "^4.20.6",
+    "undici": "^7.16.0",
+    "zod": "^4.1.11"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.36.0",
+    "@types/node": "^22.18.0",
+    "@types/pg": "^8.15.5",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "eslint": "^9.36.0",
+    "playwright": "^1.56.0",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.44.0"
+  }
+}

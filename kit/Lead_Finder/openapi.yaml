@@ -1,0 +1,497 @@
+openapi: "3.1.0"
+info:
+  title: Lead Finder
+  version: "1.0.0"
+  description: |
+    Resolve the active workspace from the authenticated session. Authorize each object,
+    nested ID and result in that workspace. Never accept a caller-supplied tenant selector.
+    Respond with 404 for inaccessible IDs. Send Cache-Control no-store for all responses.
+    Check Origin and the CSRF token on every POST. Require an Idempotency-Key for every
+    POST. Scope it to workspace, actor, method and resource. Replay an identical request
+    without re-enqueueing. Return 409 if the same key is reused with a different payload.
+    Credits are enforced by the worker against the pinned Apollo identity and current caps.
+    Only Apollo may populate contact fields. No route sends outreach.
+servers: [{url: /v1}]
+security: [{session: []}]
+paths:
+  /connections:
+    get:
+      operationId: listConnections
+      summary: List authorized connections without a fixed slot limit
+      parameters: [{$ref: '#/components/parameters/Cursor'}, {$ref: '#/components/parameters/Limit'}]
+      responses:
+        '200':
+          description: Paginated, redacted connections. Shared team balances never add together.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Page'}
+                  - {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/Connection'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /connections/apollo/start:
+    post:
+      operationId: beginApolloOAuth
+      summary: Begin a partner OAuth flow for this user
+      description: Bind short-lived, single-use state to this user and workspace. Use only the registered HTTPS redirect.
+      parameters: [{$ref: '#/components/parameters/Csrf'}, {$ref: '#/components/parameters/Key'}]
+      responses:
+        '200':
+          description: Navigate the browser to this allowlisted Apollo URL. Never log the URL.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [authorization_url]
+                properties:
+                  authorization_url: {type: string, format: uri, pattern: '^https://app[.]apollo[.]io/'}
+        default: {$ref: '#/components/responses/Error'}
+  /connections/apollo/callback:
+    get:
+      operationId: completeApolloOAuth
+      summary: Consume the single-use state and exchange code on the server
+      description: Require exactly one of code or error. Verify state and session binding first. Redact the entire query. Redirect only to a fixed local page.
+      parameters:
+        - {name: state, in: query, required: true, schema: {type: string, minLength: 1}}
+        - {name: code, in: query, schema: {type: string, minLength: 1}}
+        - {name: error, in: query, schema: {type: string, minLength: 1}}
+      responses:
+        '303':
+          description: Return to the integrations screen after success or denial. No credentials in the redirect.
+          headers:
+            Location: {required: true, schema: {type: string, const: /settings/integrations}}
+            Referrer-Policy: {schema: {type: string, const: no-referrer}}
+        default: {$ref: '#/components/responses/Error'}
+  /folders:
+    get:
+      operationId: listFolders
+      summary: Browse authorized folders and pinned connections
+      parameters: [{$ref: '#/components/parameters/Cursor'}, {$ref: '#/components/parameters/Limit'}]
+      responses:
+        '200':
+          description: One page of folders
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Page'}
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          type: object
+                          additionalProperties: false
+                          required: [id, name, connection_id]
+                          properties:
+                            id: {$ref: '#/components/schemas/Id'}
+                            name: {type: string}
+                            connection_id: {$ref: '#/components/schemas/Id'}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      operationId: createFolder
+      summary: Pin a new folder to an authorized Apollo connection
+      parameters: [{$ref: '#/components/parameters/Csrf'}, {$ref: '#/components/parameters/Key'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, connection_id]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 120}
+                connection_id: {$ref: '#/components/schemas/Id'}
+      responses:
+        '201': {$ref: '#/components/responses/Created'}
+        default: {$ref: '#/components/responses/Error'}
+  /campaigns:
+    post:
+      operationId: createCampaign
+      summary: Save search rules and budget for one folder
+      parameters: [{$ref: '#/components/parameters/Csrf'}, {$ref: '#/components/parameters/Key'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CampaignInput'}
+      responses:
+        '201': {$ref: '#/components/responses/Created'}
+        default: {$ref: '#/components/responses/Error'}
+  /campaigns/{id}/runs:
+    post:
+      operationId: startRun
+      summary: Snapshot the campaign and binding and durably queue a run
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/Csrf'}, {$ref: '#/components/parameters/Key'}]
+      responses:
+        '202': {$ref: '#/components/responses/Run'}
+        default: {$ref: '#/components/responses/Error'}
+  /runs/{id}:
+    get:
+      operationId: getRun
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200': {$ref: '#/components/responses/Run'}
+        default: {$ref: '#/components/responses/Error'}
+  /runs/{id}/events:
+    get:
+      operationId: streamRunProgress
+      summary: Stream progress counters only
+      description: |
+        Revalidate session and workspace access on reconnect. SSE event type progress.
+        Use an increasing decimal id per run. Replay after Last-Event-ID or emit a fresh
+        snapshot when history expired. No contact data, names, free text, URLs or tokens.
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+        - {name: Last-Event-ID, in: header, schema: {type: string, pattern: '^[0-9]+$'}}
+      responses:
+        '200':
+          description: Each SSE data line contains a serialized Progress object.
+          content:
+            text/event-stream:
+              schema: {type: string}
+              example: |
+                id: 3
+                event: progress
+                data: {"stage":"discovery","brands":12,"contacts":0,"pending":0}
+
+        default: {$ref: '#/components/responses/Error'}
+  /runs/{id}/pause:
+    post:
+      operationId: pauseRun
+      description: Stop scheduling new work. Reconcile in-flight operations.
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/Csrf'}, {$ref: '#/components/parameters/Key'}]
+      responses:
+        '202': {$ref: '#/components/responses/Run'}
+        default: {$ref: '#/components/responses/Error'}
+  /runs/{id}/resume:
+    post:
+      operationId: resumeRun
+      description: Restore eligible jobs on the original binding. Revalidate budgets and exclusions.
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/Csrf'}, {$ref: '#/components/parameters/Key'}]
+      responses:
+        '202': {$ref: '#/components/responses/Run'}
+        default: {$ref: '#/components/responses/Error'}
+  /runs/{id}/cancel:
+    post:
+      operationId: cancelRun
+      description: Cancel pending jobs. Settle dispatched operations separately.
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/Csrf'}, {$ref: '#/components/parameters/Key'}]
+      responses:
+        '202': {$ref: '#/components/responses/Run'}
+        default: {$ref: '#/components/responses/Error'}
+  /opportunities:
+    get:
+      operationId: listOpportunities
+      summary: List campaign opportunities with permitted contacts only
+      parameters:
+        - {$ref: '#/components/parameters/Cursor'}
+        - {$ref: '#/components/parameters/Limit'}
+        - {name: run_id, in: query, schema: {$ref: '#/components/schemas/Id'}}
+        - {name: min_score, in: query, schema: {$ref: '#/components/schemas/Score'}}
+        - {name: market, in: query, schema: {type: string, pattern: '^[A-Z]{2}$'}}
+        - {name: source, in: query, schema: {type: string, enum: [meta, google]}}
+        - {name: contact_status, in: query, schema: {type: string}}
+        - {name: deal, in: query, schema: {type: string}}
+      responses:
+        '200':
+          description: Paginated results. Enforce suppressions and field access before serialization.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Page'}
+                  - {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/Opportunity'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /opportunities/{id}/reveal:
+    post:
+      operationId: revealContacts
+      description: |
+        Queue Apollo enrichment for this opportunity only. Check membership of requested
+        people in this run. Apply the lower of the requested credit cap and every active
+        budget. Never duplicate a pending or completed reveal. Never switch billing identity.
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/Csrf'}, {$ref: '#/components/parameters/Key'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [mode, max_credits]
+              properties:
+                mode: {type: string, enum: [first, selected, all_eligible]}
+                max_credits: {type: integer, minimum: 1}
+                apollo_person_ids: {type: array, minItems: 1, uniqueItems: true, items: {type: string, minLength: 1}}
+              if: {properties: {mode: {const: selected}}}
+              then: {required: [apollo_person_ids]}
+              else: {not: {required: [apollo_person_ids]}}
+      responses:
+        '202': {$ref: '#/components/responses/Run'}
+        default: {$ref: '#/components/responses/Error'}
+  /exports:
+    post:
+      operationId: createExport
+      summary: Queue a private export for a run
+      parameters: [{$ref: '#/components/parameters/Csrf'}, {$ref: '#/components/parameters/Key'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [run_id, format]
+              properties:
+                run_id: {$ref: '#/components/schemas/Id'}
+                format: {type: string, enum: [csv, xlsx]}
+      responses:
+        '202':
+          description: Same-origin, authenticated status URL. No public file or bearer token.
+          headers:
+            Location: {required: true, schema: {type: string, pattern: '^/v1/exports/[0-9a-f-]+$'}}
+          content: {application/json: {schema: {$ref: '#/components/schemas/Export'}}}
+        default: {$ref: '#/components/responses/Error'}
+  /exports/{id}:
+    get:
+      operationId: getExport
+      description: |
+        Check owner, active workspace and export policy on every request. For download=true,
+        require ready status and unexpired authorization. Reapply suppressions or invalidate
+        stale export. Sanitize spreadsheet formulas. Stream as an attachment with no-store.
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+        - {name: download, in: query, schema: {type: boolean, default: false}}
+      responses:
+        '200':
+          description: Status by default or a private file when download=true.
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/Export'}}
+            text/csv: {schema: {type: string}}
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet: {}
+        default: {$ref: '#/components/responses/Error'}
+  /suppressions:
+    post:
+      operationId: suppress
+      description: Add workspace exclusion, invalidate exports and stop matching pending jobs. Discard raw email after keyed digest. Do not log inputs.
+      parameters: [{$ref: '#/components/parameters/Csrf'}, {$ref: '#/components/parameters/Key'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [kind, value]
+              properties:
+                kind: {type: string, enum: [domain, person, email]}
+                value: {type: string, minLength: 1, maxLength: 320, writeOnly: true}
+      responses:
+        '204': {description: Exclusion applied}
+        default: {$ref: '#/components/responses/Error'}
+  /connections/{id}/refresh:
+    post:
+      operationId: refreshConnection
+      summary: Queue a balance and capability check, coalescing duplicate checks.
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/Csrf'}, {$ref: '#/components/parameters/Key'}]
+      responses:
+        '202': {description: Action accepted}
+        default: {$ref: '#/components/responses/Error'}
+  /connections/{id}/disconnect:
+    post:
+      operationId: disconnectConnection
+      summary: Immediately block new work, revoke access and enqueue secret cleanup.
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/Csrf'}, {$ref: '#/components/parameters/Key'}]
+      responses:
+        '202': {description: Action accepted}
+        default: {$ref: '#/components/responses/Error'}
+  /notifications/{id}/read:
+    post:
+      operationId: readNotice
+      summary: Mark a notification as read by the current user.
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/Csrf'}, {$ref: '#/components/parameters/Key'}]
+      responses:
+        '202': {description: Action accepted}
+        default: {$ref: '#/components/responses/Error'}
+  /notifications:
+    get:
+      operationId: listNotifications
+      summary: Show workspace alerts once per state change with no contact data
+      parameters: [{$ref: '#/components/parameters/Cursor'}, {$ref: '#/components/parameters/Limit'}]
+      responses:
+        '200':
+          description: Connection and job alerts
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Page'}
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          type: object
+                          additionalProperties: false
+                          required: [id, event, created_at, read]
+                          properties:
+                            id: {$ref: '#/components/schemas/Id'}
+                            event: {type: string, description: Stable alert code}
+                            created_at: {type: string, format: date-time}
+                            read: {type: boolean}
+                            pending: {$ref: '#/components/schemas/Count'}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    session: {type: apiKey, in: cookie, name: __Host-lf_session, description: "HttpOnly, Secure, SameSite=Lax, Path=/, no Domain"}
+  parameters:
+    Csrf: {name: X-CSRF-Token, in: header, required: true, schema: {type: string, minLength: 1}}
+    Key: {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 16, maxLength: 128}}
+    Id: {name: id, in: path, required: true, schema: {$ref: '#/components/schemas/Id'}}
+    Cursor: {name: cursor, in: query, schema: {type: string}, description: Opaque cursor bound to workspace and filters}
+    Limit: {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 25}}
+  responses:
+    Created:
+      description: Created within the current workspace
+      content:
+        application/json:
+          schema: {type: object, required: [id], properties: {id: {$ref: '#/components/schemas/Id'}}}
+    Run:
+      description: Current run snapshot
+      content: {application/json: {schema: {$ref: '#/components/schemas/Run'}}}
+    Error:
+      description: "400 invalid input, 401 session, 403 permission, 404 missing, 409 conflict, 410 expired, 422 validation, 429 throttled, 5xx service fault. Never echo upstream payloads."
+      headers:
+        Retry-After: {schema: {type: integer, minimum: 0}}
+      content:
+        application/problem+json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [status, code, request_id]
+            properties:
+              status: {type: integer, minimum: 400, maximum: 599}
+              code: {type: string, pattern: '^[a-z0-9_]+$'}
+              request_id: {$ref: '#/components/schemas/Id'}
+  schemas:
+    Id: {type: string, format: uuid}
+    Count: {type: integer, minimum: 0}
+    Score: {type: integer, minimum: 0, maximum: 100}
+    Page:
+      type: object
+      required: [next_cursor]
+      properties:
+        next_cursor: {type: [string, 'null']}
+    Connection:
+      type: object
+      additionalProperties: false
+      required: [id, label, status, available, checked_at]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        label: {type: string}
+        status: {type: string, enum: [active, needs_connection, waiting_credit, trial_expired, throttled, disabled, unknown]}
+        available: {type: [integer, 'null'], minimum: 0}
+        checked_at: {type: [string, 'null'], format: date-time}
+        owner_label: {type: string}
+        team_hint: {type: string, description: Masked hint. Never sum balances by this label.}
+        next_check_at: {type: [string, 'null'], format: date-time}
+        cycle_end: {type: [string, 'null'], format: date-time}
+    CampaignInput:
+      type: object
+      additionalProperties: false
+      required: [folder_id, topics, markets, allow_global_eligible, platform, deal, schedule, timezone, contact_source, auto_reveal_score, primary_per_brand, backup_per_brand, max_credits_per_run, on_zero_credits, auto_reveal]
+      properties:
+        folder_id: {$ref: '#/components/schemas/Id'}
+        name: {type: string, minLength: 1, maxLength: 120}
+        daily_brand_target: {type: integer, minimum: 1, maximum: 500, default: 50}
+        languages: {type: array, minItems: 1, uniqueItems: true, items: {type: string, minLength: 2}}
+        topics: {type: array, uniqueItems: true, minItems: 1, items: {type: string, minLength: 1}}
+        markets: {type: array, uniqueItems: true, minItems: 1, items: {type: string, pattern: '^[A-Z]{2}$'}}
+        allow_global_eligible: {type: boolean}
+        platform: {type: string, minLength: 1}
+        deal: {type: string, minLength: 1}
+        schedule: {type: string, pattern: '^\S+(\s+\S+){4}$', description: Validate five-field cron with scheduler parser}
+        timezone: {type: string, minLength: 1, description: Validate against IANA zone database}
+        contact_source: {type: string, enum: [apollo]}
+        auto_reveal_score: {$ref: '#/components/schemas/Score'}
+        primary_per_brand: {type: integer, minimum: 1}
+        backup_per_brand: {$ref: '#/components/schemas/Count'}
+        max_credits_per_run: {$ref: '#/components/schemas/Count'}
+        on_zero_credits: {type: string, const: wait}
+        auto_reveal: {type: boolean, default: false}
+    Progress:
+      type: object
+      additionalProperties: false
+      required: [stage, brands, contacts, pending]
+      properties:
+        stage: {type: string, enum: [queued, discovery, ranking, search, enrichment, paused, done, cancelled, failed]}
+        brands: {$ref: '#/components/schemas/Count'}
+        contacts: {$ref: '#/components/schemas/Count'}
+        pending: {$ref: '#/components/schemas/Count'}
+    Run:
+      type: object
+      additionalProperties: false
+      required: [id, campaign_id, status, progress, credits_held, credits_spent]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        campaign_id: {$ref: '#/components/schemas/Id'}
+        status: {type: string, enum: [queued, running, paused, waiting_credit, trial_expired, needs_connection, needs_review, completed, cancelled, failed]}
+        progress: {$ref: '#/components/schemas/Progress'}
+        blocker: {type: [string, 'null'], description: Stable reason code with no contact data.}
+        next_check_at: {type: [string, 'null'], format: date-time}
+        credits_held: {$ref: '#/components/schemas/Count'}
+        credits_spent: {$ref: '#/components/schemas/Count'}
+    Opportunity:
+      type: object
+      additionalProperties: false
+      required: [id, run_id, domain, score, evidence, contact_status, contacts]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        run_id: {$ref: '#/components/schemas/Id'}
+        domain: {type: string, format: hostname}
+        brand: {type: string}
+        business_summary: {type: [string, 'null']}
+        deal: {type: string}
+        market: {type: [string, 'null']}
+        meta_coverage: {type: string, enum: [observed, unknown, no_result_in_covered_scope]}
+        score_breakdown: {type: object, additionalProperties: {type: integer, minimum: 0, maximum: 100}}
+        score: {$ref: '#/components/schemas/Score'}
+        evidence:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [source, url, observed_at]
+            properties:
+              source: {type: string, enum: [meta, google]}
+              url: {type: string, format: uri, pattern: '^https://'}
+              observed_at: {type: string, format: date-time}
+              market: {type: [string, 'null']}
+              signal: {type: string}
+        contact_status: {type: string}
+        contacts: {type: array, items: {$ref: '#/components/schemas/Contact'}}
+    Contact:
+      type: object
+      additionalProperties: false
+      required: [apollo_person_id, source, name, job_title, work_email, email_status]
+      properties:
+        apollo_person_id: {type: string, minLength: 1}
+        source: {type: string, const: apollo}
+        name: {type: [string, 'null']}
+        job_title: {type: [string, 'null']}
+        work_email: {type: [string, 'null'], format: email}
+        email_status: {type: [string, 'null']}
+        observed_at: {type: [string, 'null'], format: date-time}
+    Export:
+      type: object
+      additionalProperties: false
+      required: [id, status, status_url]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        status: {type: string, enum: [queued, running, ready, failed, expired, revoked]}
+        status_url: {type: string, pattern: '^/v1/exports/[0-9a-f-]+$'}
+        expires_at: {type: [string, 'null'], format: date-time}
+        download_url: {type: string, pattern: '^/v1/exports/[0-9a-f-]+[?]download=true$', description: Present only while ready and unexpired}

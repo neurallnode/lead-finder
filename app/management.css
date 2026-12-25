@@ -1,0 +1,58 @@
+.manage-list .entry {padding-block:16px;font-variant-numeric:tabular-nums}
+.manage-list .entry.compact {padding-block:12px}
+.manage-list .entry:hover {background:var(--hover)}
+.manage-list .entry p {margin-top:3px;line-height:1.45}
+.manage-list .entry .big-icon {width:34px;height:34px;border-radius:5px;background:var(--hover);border:1px solid var(--line);color:var(--copy)}
+.manage-list .entry .big-icon svg {width:17px;height:17px}
+.manage-list :is(.folder-row,.automation-row) .big-icon {color:var(--blue);background:var(--tint);border-color:transparent}
+.manage-list .export-row .big-icon {color:var(--green);background:var(--mint);border-color:transparent}
+.manage-list .manage-lead {flex:1 1 245px;gap:13px}
+.manage-lead>div {min-width:0}
+.manage-list .entry .actions {gap:8px}
+.manage-list .foot-note {font-size:12.5px;background:var(--hover)}
+.manage-list .empty {gap:10px;padding-block:64px}
+.manage-list .empty .btn {margin-top:8px}
+.manage-list .empty .big-icon {background:var(--tint);color:var(--blue)}
+.manage-list .run-cost,.run-card .run-cost {font-size:13px;color:var(--copy)}
+.run-card>.actions:empty {display:none}
+.manage-list .run-cost {min-width:114px}
+.manage-list .account-row>div:nth-child(2) {flex:0 1 180px}
+.manage-list .account-row>div:nth-child(3) {flex:0 1 190px}
+.manage-list .folder-counts {display:flex;gap:clamp(16px,3vw,48px);margin-right:clamp(0px,4vw,56px);text-align:center}
+.manage-list .folder-counts strong {font-size:16px}
+.manage-tabs {display:flex;gap:20px;border-bottom:1px solid var(--line);padding-inline:20px}
+.manage-tabs button {padding-block:14px 12px;color:var(--muted);font-size:13px;font-weight:520;border-bottom:2px solid transparent}
+.manage-tabs button:hover {color:var(--text)}
+.manage-tabs button[aria-pressed=true] {color:var(--blue);border-color:var(--accent)}
+.manage-settings .form-section {gap:16px}
+.manage-settings h2 svg {color:var(--muted)}
+.manage-settings .btn {align-self:flex-start}
+.manage-settings details summary {font-size:13px;color:var(--blue);font-weight:550}
+.manage-settings details[open] summary {margin-bottom:12px}
+.check.export-format {border-radius:5px}
+.check.export-format:has(:checked) {background:var(--tint);border-color:var(--accent)}
+.panel.usage-stats {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:0 0 20px}
+.usage-stats>div {padding:18px 22px;border-right:1px solid var(--line)}
+.usage-stats>div:last-child {border-right:0}
+.usage-stats dt {font-size:13px;color:var(--copy)}
+.usage-stats dd {margin:6px 0 0;font:600 30px/1.1 var(--display);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+@media(max-width:1120px){
+  .manage-list .account-row>div:nth-child(3) {flex-basis:130px}
+  .manage-list .folder-counts {margin-right:0}
+  .usage-stats>div {padding:15px}
+}
+@media(max-width:840px){
+  .panel.usage-stats {grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:14px}
+  .usage-stats>div:nth-child(2) {border-right:0}
+  .usage-stats>div:nth-child(-n+2) {border-bottom:1px solid var(--line)}
+  .usage-stats dd {font-size:21px}
+}
+@media(max-width:640px){
+  .manage-list .manage-lead {flex-basis:100%;gap:10px}
+  .manage-list .entry {gap:12px;padding:14px}
+  .manage-list .folder-counts {order:3;width:100%;justify-content:space-between;border-top:1px solid var(--line);padding-top:10px}
+  .manage-list .folder-row .manage-lead {flex-basis:145px}
+  .manage-list .account-row>div:nth-child(2) {flex:1 1 140px}
+  .manage-tabs {gap:14px;padding-inline:14px}
+  .manage-settings .btn {align-self:stretch}
+}

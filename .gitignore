@@ -1,0 +1,14 @@
+node_modules/
+.next/
+.local/
+Lead-Finder-source.zip
+next-env.d.ts
+*.log
+.env*
+*.tsbuildinfo
+.vscode/
+test-results/
+playwright-report/
+*.csv
+*.xlsx
+!kit/**/examples/*.csv

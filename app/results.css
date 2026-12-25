@@ -1,0 +1,83 @@
+.panel.metrics {gap:0;margin-bottom:20px;box-shadow:none}
+.metrics .metric {position:relative;min-width:0;padding:15px clamp(16px,1.7vw,26px)}
+.metrics .metric + .metric::before {content:'';position:absolute;inset:18% auto 18% 0;border-left:1px solid var(--line)}
+.metrics .metric>span {display:flex;align-items:center;gap:7px;color:var(--copy);font-size:13px;font-weight:500}
+.metrics .metric .lucide {color:var(--muted);width:15px;height:15px}
+.metrics .metric .lucide-arrow-up-right {width:13px;margin-left:-4px}
+.metrics .metric strong {font:600 30px/1.05 var(--display);font-variant-numeric:tabular-nums;letter-spacing:-.03em;margin-top:5px}
+.metrics .metric:has(button:is(:hover,:focus-visible)) {background:var(--hover)}
+.metrics .metric:has(button:is(:hover,:focus-visible))>span {color:var(--blue)}
+
+.results {container-type:inline-size}
+.result-grid {display:flex}
+.result-list {min-width:0;flex:1;container-type:inline-size}
+.filter-rail {display:grid;align-content:start;gap:13px;background:var(--hover);border-right:1px solid var(--line);width:222px;padding:16px}
+.filter-rail .between {grid-column:1/-1;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.filter-rail .field {grid-template-columns:minmax(0,1fr);color:var(--copy);gap:5px;font-size:12px}
+.filter-rail select {height:34px;font-size:12.5px;padding-left:10px}
+.results .filters .select {max-width:100%}
+.result-list .empty {min-height:280px}
+.result-list .leads th {height:36px}
+.result-list .leads td {height:63px}
+.result-list .leads th:first-child {width:32%}
+.result-list .leads th:nth-child(2) {width:24%}
+.result-list .leads th:nth-child(3) {width:17%}
+.result-list .leads th:nth-child(4) {width:9%}
+.result-list .leads th:nth-child(5) {width:auto}
+.result-list .leads th:last-child {width:40px}
+.result-list .people th:first-child {width:25%}
+.result-list .people th:nth-child(2) {width:23%}
+.result-list .org .mark,.person-mark {width:34px;height:34px;border-radius:5px}
+.person-mark {display:grid;place-items:center;flex-shrink:0;border-radius:50%;background:var(--soft);font-size:12px;font-weight:580}
+.company-summary {display:block;min-width:0}
+.result-name,.company-meta {display:flex;align-items:baseline;gap:8px}
+.result-name strong,.result-name small,.company-meta span {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.result-name strong {font-size:13.5px;flex-shrink:0;max-width:100%;font-weight:580}
+.result-name small,.company-meta {font-size:11.5px}
+.company-meta {margin-top:3px;gap:12px}
+.company-meta span:last-child {flex-shrink:0;max-width:56%}
+.company-meta .lucide,.email-detail .lucide {width:13px;height:13px;margin-right:4px;vertical-align:-2px}
+.leads .lines .compact-company {display:none}
+.result-list .email-detail strong {font-size:12.5px;font-weight:470}
+.result-list .table-footer {flex-wrap:wrap}
+
+@container (max-width: 980px) {
+  .result-grid {display:block}
+  .filter-rail {grid-template-columns:repeat(auto-fit,minmax(150px,1fr));width:100%;border-right:0;border-bottom:1px solid var(--line)}
+  .result-list .leads :is(td,th) {padding-inline:6px}
+  .result-list .leads :is(td,th):first-child {padding-left:14px}
+  .result-list .leads th:last-child {width:28px}
+  .result-list .leads th:nth-child(3) {width:145px}
+  .result-list .leads th:nth-child(4) {width:72px}
+  .result-name small {display:none}
+  .company-meta {gap:7px}
+}
+@container (max-width: 780px) {
+  .result-list .leads .opportunity-cell {display:none}
+  .result-list .leads th:first-child {width:36%}
+  .result-list .leads th:nth-child(2) {width:29%}
+  .result-list .people th:first-child {width:33%}
+  .result-list .people th:nth-child(2) {width:25%}
+}
+@container (max-width: 570px) {
+  .filter-rail {padding:12px;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .result-list .leads .secondary-cell,.result-list .leads :is(td,th):last-child {display:none}
+  .result-list .leads th:first-child {width:50%}
+  .result-list .leads th:nth-child(4) {width:63px}
+  .result-list .leads :is(td,th):first-child {padding-left:10px}
+  .result-list .leads td {height:64px}
+  .result-list .org .mark,.person-mark {width:29px;height:29px;font-size:11px}
+  .company-meta .lucide {display:none}
+  .company-meta span+span::before {content:'·';margin-right:6px}
+  .result-name strong {font-size:13px}
+  .leads .lines .compact-company {display:block;color:var(--copy)}
+  .result-list .people td {height:75px}
+  .result-list .email-detail strong {display:none}
+}
+@media(max-width:780px) {
+  .metrics .metric {padding:12px 14px}
+  .metrics .metric>span {font-size:12px;gap:5px}
+  .metrics .metric strong {font-size:25px}
+  .metrics .metric:nth-child(n+3) {border-top:1px solid var(--line)}
+  .metrics .metric:nth-child(3)::before {display:none}
+}

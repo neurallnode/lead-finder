@@ -1,0 +1,27 @@
+{
+  "folder_id": "79fd1212-1c39-4af6-8185-9742f05cadff",
+  "topics": [
+    "AI video",
+    "AI coding",
+    "AI productivity"
+  ],
+  "markets": [
+    "IN"
+  ],
+  "allow_global_eligible": true,
+  "platform": "Instagram Reels",
+  "deal": "paid_sponsorship",
+  "schedule": "0 9 * * *",
+  "timezone": "Asia/Kolkata",
+  "contact_source": "apollo",
+  "auto_reveal_score": 70,
+  "primary_per_brand": 1,
+  "backup_per_brand": 1,
+  "auto_reveal": false,
+  "max_credits_per_run": 5,
+  "on_zero_credits": "wait",
+  "languages": [
+    "en"
+  ],
+  "daily_brand_target": 50
+}
