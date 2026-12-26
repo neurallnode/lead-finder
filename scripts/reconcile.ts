@@ -11,7 +11,7 @@ try{
    WHERE a.state='uncertain' ORDER BY a.sent_at`)).rows)
   console.table(holds)
  }else{
-  if(args.length!==4||args[3]!=='--confirmed'||!['0','1'].includes(args[1]))throw Error('Expected attempt ID, confirmed cost (0 or 1), billing reference and --confirmed')
+  if(args.length!==4||args[3]!=='--confirmed'||!/^\d$/.test(args[1]))throw Error('Expected attempt ID, confirmed cost within the hold, billing reference and --confirmed')
   const {reconcile}=await import('../worker/reconcile')
   await reconcile(args[0],Number(args[1]),args[2])
   console.log('Hold settled. No external call made.')

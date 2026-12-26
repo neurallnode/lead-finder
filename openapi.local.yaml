@@ -415,6 +415,7 @@ paths:
             enum:
               - meta
               - google
+              - website
         - name: contact_status
           in: query
           schema:
@@ -596,6 +597,60 @@ paths:
       responses:
         '204':
           description: Exclusion applied
+        default:
+          $ref: '#/components/responses/Error'
+  /connections/{id}/mcp:
+    post:
+      operationId: startApolloMcp
+      summary: Authorize Apollo profile search for a live connection
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/Csrf'
+        - $ref: '#/components/parameters/Key'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                run_id: { type: string, format: uuid, description: Resume denied search jobs in this run after approval }
+      responses:
+        '200':
+          description: Open in the initiating browser. Never log the URL.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [authorization_url]
+                properties:
+                  authorization_url: { type: string, format: uri, pattern: '^https://mcp[.]apollo[.]io/' }
+        default:
+          $ref: '#/components/responses/Error'
+  /connections/apollo/mcp/callback:
+    get:
+      operationId: finishApolloMcp
+      summary: Complete one session-bound Apollo MCP authorization
+      parameters:
+        - { name: state, in: query, required: true, schema: { type: string } }
+        - { name: code, in: query, schema: { type: string } }
+        - { name: error, in: query, schema: { type: string } }
+      responses:
+        '303':
+          description: Redirect to the dashboard with the connection outcome
+        default:
+          $ref: '#/components/responses/Error'
+  /connections/{id}/mcp-disconnect:
+    post:
+      operationId: unlinkApolloMcp
+      summary: Remove the local MCP grant and retain the API key
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/Csrf'
+        - $ref: '#/components/parameters/Key'
+      responses:
+        '204':
+          description: Unlinked
         default:
           $ref: '#/components/responses/Error'
   /connections/{id}/refresh:
@@ -942,6 +997,8 @@ components:
         - pool_id
         - pool_available
       properties:
+        mcp_connected:
+          type: boolean
         provider:
           $ref: '#/components/schemas/Provider'
         pool_id:
@@ -1242,6 +1299,7 @@ components:
                 enum:
                   - meta
                   - google
+                  - website
               url:
                 type: string
                 format: uri
@@ -1742,6 +1800,7 @@ components:
                 enum:
                   - meta
                   - google
+                  - website
               url:
                 type: string
                 format: uri

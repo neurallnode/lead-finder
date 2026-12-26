@@ -5,6 +5,7 @@ import {dashboard,getRun,opportunities,reveal,startRun} from '../lib/actions'
 import {syncBalance} from '../worker/grants'
 import {reconcile} from '../worker/reconcile'
 import {recover,schedule,tick} from '../worker/queue'
+import {requestPhone} from '../lib/phone'
 
 assert.ok(DEMO && process.env.LF_TEST_WEB && process.env.LF_DB_PORT==='55942','Requires the isolated test database')
 const snapshot=await tx(dashboard)
@@ -65,6 +66,31 @@ const settled=await tx(db=>getRun(db,run.id))
 assert.equal(settled.credits_held,0)
 assert.equal(settled.credits_spent,9)
 console.log('Confirmed billing evidence settled the hold without resubmitting')
+const target=snapshot.opportunities.find(o=>o.id===ids[4])!
+const person=target.contacts[0].apollo_person_id
+const phone=()=>tx(db=>requestPhone(db,target.id,person))
+await assert.rejects(phone(),/conflict/,'Less than nine credits left in run')
+await tx(async db=>{
+ await db.query('UPDATE runs SET remaining=18 WHERE id=$1',[run.id])
+ await db.query('UPDATE teams SET available=20')
+ await db.query('UPDATE connections SET available=20')
+})
+await assert.rejects(tx(db=>requestPhone(db,target.id,'never-a-candidate')),/conflict/)
+const submitted=await Promise.allSettled([phone(),phone()])
+assert.equal(submitted.filter(p=>p.status==='fulfilled').length,1)
+await tick()
+const afterPhone=await tx(dashboard)
+const phoneRun=afterPhone.runs.find(r=>r.id===run.id)!
+assert.equal(phoneRun.credits_spent,17)
+assert.equal(phoneRun.credits_held,0)
+assert.equal(afterPhone.connections[0].available,12)
+const people=afterPhone.opportunities.find(o=>o.id===target.id)!.contacts
+assert.equal(people.filter(c=>c.phone).length,1)
+assert.equal(people.find(c=>c.apollo_person_id===person)?.phone,'+12025550123')
+assert.equal(people.find(c=>c.apollo_person_id===person)?.work_email,null)
+await assert.rejects(phone(),/conflict/,'Cannot buy the same phone twice')
+assert.equal((await tx(async db=>(await db.query("SELECT payload->>'phoneCipher' AS value FROM jobs WHERE payload->>'kind'='phone'")).rows[0].value)).includes('2025550123'),false)
+console.log('Single-person phone consent, atomic credit cap, duplicate protection and encrypted storage passed')
 await tx(async db=>{
  await db.query("UPDATE folders SET last_served=NULL")
  await db.query("UPDATE connections SET available=2")

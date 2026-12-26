@@ -23,6 +23,7 @@ export function providerSettings(data: Record<string, unknown>) {
   return {
     ...data, allowSpend: spendAllowed(),
     priceConfirmed: DEMO || process.env.LF_MAX_REVEAL_COST === '1',
+    phoneEnabled: DEMO || (spendAllowed() && process.env.LF_MAX_PHONE_COST === '9'),
     spendEnabled: spendAllowed() && (data.spendEnabled ?? DEMO) === true,
     oauthConfigured: !!config(),
     metaConfigured: !DEMO && !!getSecret('meta'),
@@ -63,7 +64,7 @@ export async function completeOAuth(token: string, query: URLSearchParams) {
   await tx(async db => {
     await authenticate(db,token)
     const removed = await db.query(
-      'DELETE FROM oauth_state WHERE workspace_id=$1 AND session_digest=$2 AND state_digest=$3 AND expires_at>now()',
+      'DELETE FROM oauth_state WHERE workspace_id=$1 AND session_digest=$2 AND state_digest=$3 AND expires_at>now() AND mcp IS NULL',
       [WORKSPACE,digest(token),digest(state[0])])
     check(removed.rowCount,403,'invalid_state')
   })

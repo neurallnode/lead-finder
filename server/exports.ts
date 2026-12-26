@@ -17,7 +17,7 @@ export function exportRows(results: Opportunity[]) {
     'contact_status','source','contact_name','job_title','work_email','email_status','checked_at','mode']
   const rows = [header]
   for (const item of results) {
-    const contacts = item.contacts.filter(c => providers.includes(c.source) && c.apollo_person_id)
+    const contacts = item.contacts.filter(c => (DEMO ? providers.includes(c.source) : c.source==='apollo') && c.apollo_person_id)
     for (const person of contacts.length ? contacts : [null]) {
       rows.push([item.brand, item.domain, item.industry, item.market, item.deal, item.score,
         item.business_summary, item.evidence.map(f => [f.source, f.observed_at, f.url].join(' ')).join(' | '),

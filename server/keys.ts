@@ -23,8 +23,10 @@ export async function verifyKey(body:unknown){
    unknown:credits===null,ungrouped:'ungrouped' in info&&!!info.ungrouped}
  }catch(error){
   const code=error instanceof ProviderError?error.code:'provider_unavailable'
-  if(code==='rate_limit')throw new HttpError(429,'rate_limit')
-  if(['needs_connection','forbidden','invalid_config'].includes(code))throw new HttpError(422,'check_credentials_and_api_permissions')
-  throw new HttpError(502,'provider_balance_check_failed')
+  const prefix=input.provider+'_'
+  if(code==='rate_limit')throw new HttpError(429,prefix+'rate_limit')
+  if(code==='forbidden'||code==='waiting_credit')throw new HttpError(422,prefix+'access_denied')
+  if(code==='needs_connection'||code==='invalid_config')throw new HttpError(422,prefix+'key_rejected')
+  throw new HttpError(502,prefix+'check_unavailable')
  }
 }

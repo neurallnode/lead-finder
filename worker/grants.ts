@@ -4,6 +4,42 @@ import {getSecret} from '../lib/vault'
 import {notice,publish,retireGrant,stageGrant,restoreCandidates} from '../lib/actions'
 import {readBalance} from '../providers/registry'
 import {apolloToken,ProviderError} from '../providers'
+import {exchangeMcp} from '../providers/mcp-auth'
+
+// MCP authorizes profile search only. Its tokens never replace the account
+// credential used by balance reports or individually approved enrichments.
+export async function mcpCredential(id:string){
+ const grant=await tx(async db=>{
+  const g=(await db.query(`SELECT mcp_ref,mcp_expires_at,mcp_client,mcp_refresh_started FROM connections
+    WHERE id=$1 AND provider='apollo' AND enabled FOR UPDATE`,[id])).rows[0]
+  if(!g?.mcp_ref||!g.mcp_client)throw new ProviderError('mcp_access_denied')
+  const expires=g.mcp_expires_at?.getTime()
+  if(!expires)throw new ProviderError('mcp_access_denied')
+  if(expires>Date.now()+60000){
+   const token=getSecret(g.mcp_ref)
+   if(!token)throw new ProviderError('mcp_access_denied')
+   return {token,ref:g.mcp_ref as string}
+  }
+  if(g.mcp_refresh_started)throw new ProviderError(g.mcp_refresh_started.getTime()+30000>Date.now()?'refresh_in_progress':'mcp_access_denied',5)
+  const refresh=getSecret(g.mcp_ref+'-refresh')
+  if(!refresh)throw new ProviderError('mcp_access_denied')
+  // Claim the rotating refresh token once, including across worker crashes.
+  await db.query('UPDATE connections SET mcp_refresh_started=now() WHERE id=$1',[id])
+  return {client:g.mcp_client,refresh,ref:g.mcp_ref as string}
+ })
+ if(grant.token)return {token:grant.token,ref:grant.ref}
+ if(!grant.refresh)throw new ProviderError('mcp_access_denied')
+ const pair=await exchangeMcp(grant.client,{refresh_token:grant.refresh}).catch(()=>{throw new ProviderError('mcp_access_denied')})
+ const ref=randomUUID()
+ await tx(async db=>{
+  const saved=await db.query(`UPDATE connections SET mcp_ref=$1,mcp_expires_at=$2,mcp_refresh_started=NULL
+    WHERE id=$3 AND enabled AND mcp_ref=$4`,[ref,pair.expires,id,grant.ref])
+  if(!saved.rowCount)throw new ProviderError('mcp_access_denied')
+  stageGrant(db,ref,pair.access,pair.refresh||grant.refresh)
+  retireGrant(db,grant.ref)
+ })
+ return {token:pair.access,ref}
+}
 
 export async function credential(id:string,force=false):Promise<string|null>{
  const g=await tx(async db=>(await db.query('SELECT * FROM connections WHERE id=$1 AND enabled',[id])).rows[0])
@@ -73,7 +109,8 @@ export async function syncBalance(id:string,manual=false){
   // A missing user balance need not stop a different authorized user.
   if(info.teamCredits===null||info.userCredits===null||(next!==null&&next<=now)||
     (next===null&&t.cycle_end?.getTime()<=now)){
-   if(info.teamCredits===null||(next??Infinity)<=now)
+   // A denied balance report invalidates this seat, not every teammate.
+   if((next??Infinity)<=now)
     await db.query('UPDATE teams SET valid_until=now(),revision=revision+1 WHERE team_id=$1',[info.team])
    await db.query(`UPDATE connections SET status='unknown',checked_at=now(),valid_until=now(),
       next_check_at=now()+interval '5 minutes' WHERE id=$1`,[id])
@@ -99,6 +136,7 @@ export async function syncBalance(id:string,manual=false){
    [id,user,boundary,available?'active':'waiting_credit',DEMO?null:available?
     new Date(now+240000):new Date(Math.max(now+300000,next?next+30000:now+3600000)),DEMO?'infinity':until])
   const jobs=await db.query(`UPDATE jobs SET state='ready',reason=NULL,next_at=now() WHERE connection_id=$1 AND
+    NOT (stage='search' AND coalesce(reason,'') IN ('forbidden','apollo_search_denied','mcp_access_denied')) AND
     ((stage='search' AND (state='needs_connection' OR ($2 AND state='waiting_credit' AND reason IS DISTINCT FROM 'run_cap'))) OR
     ($2 AND stage='enrich' AND (state='needs_connection' OR (state='waiting_credit' AND reason IS DISTINCT FROM 'run_cap'))))
     RETURNING run_id,apollo_person_id`,[id,available])

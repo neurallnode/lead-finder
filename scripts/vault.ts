@@ -88,6 +88,7 @@ async function configure(key:Key) {
     const label = 'Apollo · ' + info.user.slice(-4)
     await tx(client=>createConnection(client,{
       label,team:info.team,user:info.user,key:apiKey,
+      unknown:info.userCredits===null||info.teamCredits===null,
       credits:Math.min(info.userCredits ?? 0,info.teamCredits ?? 0),
     }))
     console.log('Apollo connection saved. Start the live workspace and choose or create its folder in Connections.')

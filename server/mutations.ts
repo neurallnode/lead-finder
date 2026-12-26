@@ -6,11 +6,13 @@ import { DEMO, USER, WORKSPACE } from '../lib/db'
 import { digest } from '../lib/vault'
 import { createConnection, disconnect, refreshConnection, startRun, controlRun, readNotice, reveal, suppress } from '../lib/actions'
 import { getRun } from '../lib/reads'
+import { unlinkMcp } from '../lib/actions'
 import { beginOAuth, spendAllowed } from './oauth'
 import { createFile, revokeFiles } from './exports'
 import { canonical, check, found, HttpError, json } from './http'
 import { publicRun } from './queries'
 import * as rules from './validation'
+import { requestPhone } from '../lib/phone'
 
 type Payload = Record<string, unknown>
 type Result = { status: number, response?: unknown, location?: string }
@@ -19,6 +21,7 @@ const accepted = (response:unknown = {}): Result => ({ status:202, response })
 
 async function saveCampaign(db: PoolClient, body: Payload) {
   const input = rules.campaign.parse(body)
+  check(DEMO || input.contact_source==='apollo',422,'apollo_required')
   let connection_id = null
   if (input.folder_id) {
     const folder = await db.query(
@@ -44,8 +47,9 @@ async function addFolder(db: PoolClient, body: Payload) {
   const { name, connection_id } = rules.folder.parse(body)
   const result = await db.query(
     `INSERT INTO folders(workspace_id,connection_id,label)
-     SELECT workspace_id,id,$3 FROM connections WHERE workspace_id=$1 AND id=$2 AND owner_id=$4 AND enabled RETURNING id`,
-    [WORKSPACE,connection_id,name,USER])
+     SELECT workspace_id,id,$3 FROM connections WHERE workspace_id=$1 AND id=$2 AND owner_id=$4 AND enabled
+     AND ($5::boolean OR provider='apollo') RETURNING id`,
+    [WORKSPACE,connection_id,name,USER,DEMO])
   return created(found(result.rows[0]).id)
 }
 
@@ -81,6 +85,11 @@ async function mutate(db: PoolClient, path: string, body: Payload): Promise<Resu
   check(parts.length === 3,404,'not_found')
   const [resource,rawId,action] = parts
   const id = rules.uuid.parse(rawId)
+  if (resource === 'opportunities' && action === 'phone') {
+    const input=z.object({apollo_person_id:z.string().min(1).max(2048),max_credits:z.literal(9)}).strict().parse(body)
+    const run=await requestPhone(db,id,input.apollo_person_id)
+    return accepted(publicRun(await getRun(db,run)))
+  }
   if (path === 'opportunities/' + id + '/reveal') {
     const run = await reveal(db,id,rules.revealInput.parse(body))
     return accepted(publicRun(await getRun(db,run)))
@@ -104,6 +113,11 @@ async function mutate(db: PoolClient, path: string, body: Payload): Promise<Resu
   if (resource === 'connections' && action === 'refresh') {
     await refreshConnection(db,id)
     return accepted()
+  }
+  if (resource === 'connections' && action === 'mcp-disconnect') {
+    check(!DEMO,404,'not_found')
+    await unlinkMcp(db,id)
+    return {status:204}
   }
   if (resource === 'connections' && action === 'disconnect') {
     await disconnect(db,id)

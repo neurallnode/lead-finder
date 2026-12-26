@@ -1,7 +1,8 @@
 import {tx,WORKSPACE as W,DEMO} from '../lib/db'
 import {publish,reveal,spendEnabled} from '../lib/actions'
 import {digest,encrypt,getSecret} from '../lib/vault'
-import {syncBalance} from './grants'
+import {syncBalance,mcpCredential} from './grants'
+import {searchMcp} from '../providers/apollo-mcp'
 import {findContacts} from '../providers/registry'
 import {paidSearch} from '../lib/sources'
 import {reserveSearch,settleSearch,searchFailed} from './search-budget'
@@ -61,15 +62,17 @@ export async function research(j:Job){
 
 export async function candidates(j:Job){
  const provider=j.snapshot.contact_source
+ if(!DEMO&&provider!=='apollo')throw new ProviderError('apollo_required')
  const paid=paidSearch(provider)
- const bound=await tx(async db=>(await db.query('SELECT provider FROM connections WHERE id=$1 AND enabled',[j.connection_id])).rows[0])
+ const bound=await tx(async db=>(await db.query('SELECT provider,mcp_ref FROM connections WHERE id=$1 AND enabled',[j.connection_id])).rows[0])
  if(!bound||bound.provider!==provider)throw new ProviderError('needs_connection')
  if(paid&&!DEMO)await syncBalance(j.connection_id)
- const key=await credential(j.connection_id)
+ const mcp=!DEMO && provider==='apollo' && bound.mcp_ref ? await mcpCredential(j.connection_id) : null
+ const key=mcp?null:await credential(j.connection_id)
  const attempt=paid?await reserveSearch(j):undefined
  if(paid&&!attempt)return
  let result
- try{result=await findContacts(j.snapshot,j.lead,key,DEMO)}
+ try{result=mcp?{people:await searchMcp(j.snapshot,j.lead,mcp.token),charge:0}:await findContacts(j.snapshot,j.lead,key,DEMO)}
  catch(error){
   if(attempt)return searchFailed(j,attempt,error)
   throw error
@@ -79,7 +82,8 @@ export async function candidates(j:Job){
   if(!attempt&&!await owned(db,j))return
   const billing=attempt?await settleSearch(db,j,attempt,charge):'settled'
   if(billing==='closed')return
-  const source=await db.query(`SELECT FROM opportunities o,connections c WHERE o.id=$1 AND o.status<>'suppressed' AND c.id=$2 AND c.enabled`,[j.opportunity_id,j.connection_id])
+  const source=await db.query(`SELECT FROM opportunities o,connections c WHERE o.id=$1 AND o.status<>'suppressed' AND c.id=$2 AND c.enabled
+    AND c.mcp_ref IS NOT DISTINCT FROM $3`,[j.opportunity_id,j.connection_id,mcp?.ref??null])
   if(!source.rowCount)return billing==='held'?undefined:done(db,j)
   let count=0,usable=false
   for(const c of people){
@@ -110,7 +114,7 @@ export async function candidates(j:Job){
   await db.query('UPDATE opportunities SET status=$2 WHERE id=$1',[j.opportunity_id,count?'ready':'no_match'])
   await done(db,j)
   const c=j.snapshot
-  if(provider!=='hunter'&&!usable&&count&&c.auto_reveal&&j.lead.eligible&&j.lead.score>=c.auto_reveal_score&&
+  if(!mcp&&provider!=='hunter'&&!usable&&count&&c.auto_reveal&&j.lead.eligible&&j.lead.score>=c.auto_reveal_score&&
    (DEMO||process.env.LF_MAX_REVEAL_COST==='1')&&await spendEnabled(db)){
    const r=(await db.query("SELECT remaining,status FROM runs WHERE id=$1 FOR UPDATE",[j.run_id])).rows[0]
    if(r.remaining>0&&!['paused','cancelled','failed'].includes(r.status))

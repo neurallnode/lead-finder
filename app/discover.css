@@ -3,7 +3,38 @@
 .discover-hero h1 {font:560 clamp(38px,4vw,55px)/1.09 var(--display);color:var(--copy);letter-spacing:-.04em}
 .discover-hero h1 span {font-weight:640;color:var(--text)}
 .discover-hero p {margin:14px auto 0;max-width:70%;color:var(--copy);font-size:16px}
-.flight {position:absolute;width:100%;height:100%;inset:0;z-index:-1;color:var(--accent);opacity:.62;mask-image:linear-gradient(90deg,black,transparent 31%,transparent 69%,black)}
+.discover-landscape {
+  position:absolute;inset:-18px 0 0;z-index:-1;overflow:hidden;pointer-events:none;
+  background:var(--bg);
+}
+.discover-landscape::before,.discover-landscape::after {
+  content:"";position:absolute;bottom:0;aspect-ratio:1581/414;
+  background:url('/discover-landscape.png') center top / 100% auto no-repeat;
+  filter:contrast(1.06);mix-blend-mode:multiply;
+}
+/* The left edge uses just the foothills. Keep the centre clear for the original heading. */
+.discover-landscape::before {
+  width:min(110%,1400px);left:0;transform:translateX(-40%);
+  clip-path:polygon(39% 55%,66% 55%,66% 87%,39% 87%);
+  mask-image:linear-gradient(to right,#000 44%,transparent 66%),linear-gradient(#000 76%,transparent 87%);
+  mask-composite:intersect;
+}
+.discover-landscape::after {
+  width:min(69%,730px);right:0;
+  clip-path:polygon(56% 0,100% 0,100% 100%,49% 100%,47% 87%,24% 87%,24% 55%,43% 55%,55% 42%);
+  mask-image:linear-gradient(to left,#000 26%,transparent 57%),linear-gradient(#000 80%,transparent);
+  mask-composite:intersect;
+}
+[data-theme=dark] .discover-landscape::before,[data-theme=dark] .discover-landscape::after {
+  filter:invert(1) hue-rotate(180deg) contrast(1.07);mix-blend-mode:screen;
+}
+@media(max-width:1000px) {
+ .discover-landscape::after {width:64%;mask-image:linear-gradient(to left,#000 22%,transparent 44%),linear-gradient(#000 80%,transparent)}
+}
+@media(max-width:720px) {
+ .discover-landscape::after {width:min(64%,455px);right:-2%;bottom:7px}
+ .discover-landscape::before {width:145%;opacity:.75}
+}
 .goals,.quick-search {max-width:855px;margin:auto}
 .goals {display:flex;gap:26px;justify-content:center;margin-bottom:20px}
 .goal {color:var(--copy);padding:12px 3px;font-size:14px;font-weight:510;border-bottom:2px solid transparent;white-space:nowrap}
@@ -26,6 +57,9 @@
 .brief-filters .field span {position:relative;display:flex;align-items:center}
 .brief-filters svg {position:absolute;left:14px;color:var(--muted);pointer-events:none}
 .brief-filters input {height:42px;border-radius:5px;padding-left:41px;box-shadow:0 1px 3px #14295205}
+.search-sources {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;border-top:1px solid var(--line);padding-top:14px}
+.search-sources strong {color:var(--copy);font-size:13px;font-weight:600}
+.search-sources small {display:block;margin-top:4px;line-height:1.5}
 .quick-search .interpretation {background:var(--hover);border:1px solid var(--line)}
 .quick-search .search-terms {margin-top:-12px;overflow-wrap:anywhere}
 .quick-search .quick-advanced {border:0}
@@ -40,15 +74,11 @@
 .quick-actions .btn {height:44px;padding:0 18px;gap:9px;border-radius:5px;font-size:13.5px}
 .quick-actions .btn.primary {padding-inline:22px}
 .quick-search .brief-error {color:var(--danger);padding:0 var(--gutter) 18px}
-@media(max-width:1000px){
- .flight {mask-image:linear-gradient(90deg,black,transparent 22%,transparent 78%,black)}
-}
 @media(max-width:720px){
  .discover-page {--gutter:18px}
  .discover-hero {padding-block:10px 14px;min-height:115px}
  .discover-hero h1 {font-size:clamp(29px,7vw,36px)}
  .discover-hero p {margin-top:8px;font-size:14px;max-width:72%}
- .flight {opacity:.44}
  .goals {gap:12px;justify-content:space-evenly;margin-bottom:14px}
  .goal {padding:10px 2px;font-size:13px;gap:6px}
  .quick-summary {flex-direction:column-reverse;align-items:stretch;text-align:center}
@@ -57,6 +87,7 @@
  .quick-main {padding-block:18px;gap:16px}
  .brief-field label {font-size:17px}
  .brief-filters {gap:12px}
+ .search-sources {grid-template-columns:1fr;gap:10px}
  .brief-filters input {font-size:16px}
  .brief-editor #search-request {padding:12px 13px 6px;min-height:142px}
  .editor-info {padding:7px 12px 11px}

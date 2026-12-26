@@ -38,13 +38,13 @@ function publicLead(lead: Opportunity) {
   return {
     ...result,
     evidence: evidence.map(({event_date: _date, ...info}) => info),
-    contacts: contacts.map(({rank: _rank, status: _status, ...contact}) => contact),
+    contacts: contacts.map(({rank: _rank, status: _status, phone:_phone, phone_status:_phoneStatus, ...contact}) => contact),
   }
 }
 
 const filters = z.object({
   run_id: uuid.optional(), min_score: z.coerce.number().int().min(0).max(100).default(0),
-  market: z.string().regex(/^[A-Z]{2}$/).optional(), source: z.enum(['meta','google']).optional(),
+  market: z.string().regex(/^[A-Z]{2}$/).optional(), source: z.enum(['meta','google','website']).optional(),
   contact_status: z.string().optional(), deal: z.string().optional(),
   cursor: z.string().optional(), limit: z.string().optional(),
 }).strict()

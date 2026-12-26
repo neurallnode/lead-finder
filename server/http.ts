@@ -47,7 +47,7 @@ export function json(data: unknown, status = 200, headers: Record<string, string
 
 const knownErrors = new Map<string, number>([
   ['not_found',404], ['conflict',409], ['invalid_input',422],
-  ['missing_setup',409], ['spend_disabled',403],
+  ['missing_setup',409], ['spend_disabled',403], ['apollo_required',422],
 ])
 export function report(error: unknown) {
   const request_id = randomUUID()
@@ -84,7 +84,7 @@ export function guardHost(request: Request) {
   }
   const site = request.headers.get('sec-fetch-site')
   if (site && site !== 'none' && site !== 'same-origin') {
-    check(request.method === 'GET' && new URL(request.url).pathname === '/v1/connections/apollo/callback', 403, 'cross_site')
+    check(request.method === 'GET' && ['/v1/connections/apollo/callback','/v1/connections/apollo/mcp/callback'].includes(new URL(request.url).pathname), 403, 'cross_site')
   }
 }
 

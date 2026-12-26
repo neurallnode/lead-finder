@@ -49,6 +49,7 @@ export async function uncertain(db:PoolClient,j:Job){
  await publish(db,j.run_id)
 }
 export async function charge(j:Job){
+ if(!DEMO&&j.snapshot.contact_source!=='apollo')throw new ProviderError('apollo_required')
  if(!DEMO)await syncBalance(j.connection_id)
  const key=await credential(j.connection_id)
  const id=await reserve(j)
@@ -108,7 +109,7 @@ export async function charge(j:Job){
   const credits=(await db.query(`SELECT least(c.available,t.available) AS n FROM connections c JOIN teams t USING(team_id) WHERE c.id=$1`,[j.connection_id])).rows[0]
   if(!credits.n)await creditNotice(db)
   if(known&&!email&&!excluded&&j.payload.auto&&j.snapshot.backup_per_brand){
-   const r=(await db.query(`SELECT r.remaining,r.status,(SELECT count(*) FROM jobs WHERE stage='enrich' AND opportunity_id=$2)::int n
+   const r=(await db.query(`SELECT r.remaining,r.status,(SELECT count(*) FROM jobs WHERE stage='enrich' AND payload->>'kind' IS DISTINCT FROM 'phone' AND opportunity_id=$2)::int n
     FROM runs r WHERE r.id=$1`,[j.run_id,j.opportunity_id])).rows[0]
    if(r.remaining&&r.n<j.snapshot.primary_per_brand+j.snapshot.backup_per_brand&&['running','completed'].includes(r.status)&&await spendEnabled(db))
     await reveal(db,j.opportunity_id,{mode:'all_eligible',max_credits:1,auto:true})
