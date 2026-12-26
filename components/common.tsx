@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, Check, ChevronDown, Copy, SearchX, X } from 'lucide-react';
+import { providerNames, providers } from '../lib/sources';
 
 export function Logo() {
   return <span className="logo"><i aria-hidden="true" />Lead Finder</span>;
@@ -18,9 +19,29 @@ export function dateLabel(value?: string | null, full = true) {
 }
 
 const labels: Record<string, string> = {
+  ...Object.fromEntries(providers.flatMap(provider => {
+    const name = providerNames[provider];
+    return [
+      [provider + '_key_rejected', provider === 'snov'
+        ? 'Snov.io could not authenticate this pair. Copy the API User ID and API Secret from the same account.'
+        : name + ' could not authenticate this key. Copy the full API key from ' + name + ' and try again.'],
+      [provider + '_access_denied', name + ' denied API access. Check the permissions and your workspace plan.'],
+      [provider + '_check_unavailable', 'Could not complete the ' + name + ' account check. Try again shortly.'],
+      [provider + '_rate_limit', name + ' is limiting requests. Wait before trying again.'],
+    ];
+  })),
+  disconnect_existing_provider_before_replacing_key: 'Disconnect the existing account before replacing its credentials. This prevents counting a shared balance twice.',
   paid_sponsorship: 'Paid sponsorship', paid: 'Paid sponsorship', ad_only: 'Ad only',
   affiliate_only: 'Affiliate only', verified_work: 'Verified', no_work_email: 'No work email',
   no_match: 'No matching contact', needs_connection: 'Connect account', waiting_credit: 'Waiting for credits',
+  companies_only: 'Company only', apollo_required: 'Select an Apollo folder for contact discovery.',
+  company_domain_required: 'Could not confirm a company website. Enter its domain in Discover.',
+  company_limit: 'Check up to 12 companies at a time without a search provider.',
+  search_access_needed: 'Search access needed',
+  apollo_search_denied: 'Apollo is connected, but People Search was denied. Check whether your key and plan allow api/v1/mixed_people/api_search.',
+  mcp_access_denied: 'Apollo denied MCP access. Reconnect with the same Apollo account to retry this profile search.',
+  mcp_setup_failed: 'Could not start Apollo MCP sign-in. Please try again.',
+  google_setup_required: 'Automatic company discovery needs DataForSEO. For a direct search, enter company domains under Custom goal.',
   unknown_charge: 'Charge under review', needs_review: 'Needs review', ready: 'Ready',
   all_credits_exhausted: 'All connected accounts are out of credits. Your pending lookups are saved.',
   brand: 'Brand deals', jobs: 'Job search', custom: 'Custom goal', run_cap: 'Run budget reached',
@@ -51,7 +72,7 @@ export function Empty({ title, text, action, button }: { title: string; text?: s
   </div>;
 }
 
-export function CopyButton({ text }: { text: string }) {
+export function CopyButton({ text, label='Copy email' }: { text: string; label?: string }) {
   const [status, setStatus] = useState('');
   useEffect(() => {
     if (status) {
@@ -59,7 +80,7 @@ export function CopyButton({ text }: { text: string }) {
       return () => clearTimeout(timer);
     }
   }, [status]);
-  return <button className="icon-btn copy" title="Copy email" aria-label="Copy email" onClick={async () => {
+  return <button className="icon-btn copy" title={label} aria-label={label} onClick={async () => {
     try { await navigator.clipboard.writeText(text); setStatus('Copied'); }
     catch { setStatus('Select text to copy'); }
   }}>

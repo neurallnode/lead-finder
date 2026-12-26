@@ -2,10 +2,39 @@ import { useState } from 'react';
 import { ArrowUpRight, Ban, FolderOpen, KeyRound, Megaphone, Plus, RefreshCw, Search, Settings2, Share2, Unplug, Wallet } from 'lucide-react';
 import { Badge, Dialog, Empty, SectionHead, dateLabel } from './common';
 import { useApp, inProgress, request, ApiError } from './session';
-import { providerNames } from '../lib/sources';
+import { paidSearch, providerNames, providers } from '../lib/sources';
 import type { Provider } from '../lib/types';
 import { ProviderMark } from './providers';
+import { ApolloMcpButton } from './work';
 import { initialTopics, list, split } from './discover';
+
+const accessGuide:Record<Provider,{instructions:string;url:string;balance:string}> = {
+  apollo: {
+    instructions:'Enable mixed_people/api_search for people, people/match for reveals and webhook_result/show for phone results.',
+    balance:'Check access to users/api_profile and usage_stats/credit_usage_stats.',
+    url:'https://docs.apollo.io/docs/create-api-key',
+  },
+  prospeo: {
+    instructions:'Use a Prospeo API key with access to Search Person and Enrich Person.',
+    balance:'Check that Account Information returns remaining credits for your plan.',
+    url:'https://prospeo.io/api-docs/account-information',
+  },
+  getprospect: {
+    instructions:'Use a GetProspect v2 key for the correct workspace. Enable People Search and People Enrich for email reveals.',
+    balance:'Check access to /v2/me and the email search balance in /v2/credits.',
+    url:'https://getprospect.com/api-docs/credits',
+  },
+  hunter: {
+    instructions:'Use your Hunter API key for Domain Search. It can return work emails in the same lookup.',
+    balance:'Check Account for your team balance and Account Stats for your profile.',
+    url:'https://hunter.io/api-documentation/v2/#account',
+  },
+  snov: {
+    instructions:'Enter the API User ID as Client ID and the matching API Secret as Client secret. Domain Search requires API access.',
+    balance:'Check that the account can read its balance using /v1/get-balance.',
+    url:'https://snov.io/knowledgebase/how-to-get-api-credentials/',
+  },
+};
 
 function Commands() {
   return <div className="stack slim">
@@ -49,7 +78,7 @@ export function Connections({ folders }: { folders: boolean }) {
     </section>
   </>;
   return <>
-    <SectionHead title="Connections" description="Manage your contact providers and company discovery sources.">
+    <SectionHead title="Connections" description={demo ? 'Manage your contact providers and company discovery sources.' : 'Websites identify companies. Apollo supplies people, job titles and contact details.'}>
       <button className="btn" onClick={() => openConnection(true)}><FolderOpen /> New folder</button>
       <button className="btn primary" onClick={() => openConnection()}><Plus /> {demo ? 'Add demo connection' : 'Add connection'}</button>
     </SectionHead>
@@ -61,7 +90,7 @@ export function Connections({ folders }: { folders: boolean }) {
         {d.connections.map(v => <article className="entry account-row" key={v.id}>
           <div className="line manage-lead">
             <ProviderMark provider={v.provider} />
-            <div><h3>{v.label}</h3><p>{providerNames[v.provider]} · {v.team_hint}</p></div>
+            <div><h3>{v.label}</h3><p>{providerNames[v.provider]} · {v.team_hint}{!demo && v.mcp_connected && ' · MCP connected'}</p></div>
           </div>
           <div><strong>{v.available === null ? v.status === 'disabled' ? 'Disconnected' : 'Balance unavailable' : v.available.toLocaleString('en-US') + ' credits'}</strong><p>Checked {dateLabel(v.checked_at)}</p></div>
           <div><Badge value={v.status} />
@@ -69,11 +98,19 @@ export function Connections({ folders }: { folders: boolean }) {
             {v.cycle_end && <p>Cycle ends {dateLabel(v.cycle_end)}</p>}
           </div>
           {v.status !== 'disabled' && <div className="actions">
+            <ApolloMcpButton conn={v} />
             <button disabled={pending} className="btn small" onClick={() => post('connections/' + v.id + '/refresh', {}, demo ? 'Demo credits refreshed' : 'Refresh requested')}><RefreshCw /> Refresh</button>
             <button className="icon-btn" title="Disconnect" aria-label={'Disconnect ' + v.label} onClick={() => setConfirm(v.id)}><Unplug /></button>
           </div>}
         </article>)}
         {!d.connections.length && <Empty title="No contact providers connected" text="Connect an account to find people and reveal verified work emails." />}
+        {!demo && providers.filter(p => d.connections.some(v => v.provider === p && v.status === 'unknown')).map(p =>
+          <div className="foot-note" key={p}><strong>{providerNames[p]} balance unavailable. </strong>
+            {paidSearch(p) ? 'Paid searches and reveals are paused.' : 'Permitted free searches can run. Paid reveals are paused.'}
+            {' '}{accessGuide[p].balance} Use Refresh to check again.</div>)}
+        {!demo && d.connections.some(v=>v.provider==='apollo' && v.status!=='disabled') && <div className="foot-note">
+          <strong>Apollo MCP searches for people only.</strong> Sign in with the same Apollo account. Your API key still handles credit checks and manual reveals.
+        </div>}
         <div className="foot-note">{demo ? 'Refresh restores the original demo allowance. ' : ''}Accounts on the same team share a credit budget.</div>
       </section>
       <section className="panel">
@@ -109,7 +146,7 @@ export function ConnectionDialog({ folder, close }: {folder: boolean; close: () 
   const [issue, setIssue] = useState('');
   const [addFolder, setAdd] = useState(folder);
   const [id, setId] = useState('');
-  const connections = d.connections.filter(v => v.status !== 'disabled');
+  const connections = d.connections.filter(v => v.status !== 'disabled' && (demo || v.provider==='apollo'));
   const showFolder = addFolder && connections.length > 0;
   return <Dialog close={close} title={showFolder ? 'New folder' : demo ? 'Add demo connection' : 'Add connection'}>
     {showFolder ? <form key="folder" className="form-section" onSubmit={async e => {
@@ -155,7 +192,7 @@ export function ConnectionDialog({ folder, close }: {folder: boolean; close: () 
         <span className="provider-select">
           <ProviderMark provider={provider} />
           <select value={provider} disabled={checking} onChange={e => { setProvider(e.target.value as Provider); setIssue(''); }}>
-            {Object.entries(providerNames).map(([id,name])=><option key={id} value={id}>{name}</option>)}
+            {Object.entries(providerNames).filter(([id])=>demo||id==='apollo').map(([id,name])=><option key={id} value={id}>{name}</option>)}
           </select>
         </span>
       </label>
@@ -173,6 +210,11 @@ export function ConnectionDialog({ folder, close }: {folder: boolean; close: () 
           </> : <label className="field">API key<input name="apiKey" type="password" required maxLength={1000} autoComplete="new-password" /></label>}
         </div>
         <p>Lead Finder checks your {providerNames[provider]} account and saves credentials in your local system keyring.</p>
+        <details className="provider-guide">
+          <summary>{providerNames[provider]} key permissions</summary>
+          <p>{accessGuide[provider].instructions} {accessGuide[provider].balance}</p>
+          <a href={accessGuide[provider].url} target="_blank" rel="noopener noreferrer">{providerNames[provider]} API guide <ArrowUpRight size={14} /></a>
+        </details>
       </>}
       {issue && <p role="alert" className="error-text">{issue}</p>}
       <button type="submit" className="btn primary" disabled={pending || checking}>{checking ? 'Checking account...' : 'Add connection'}</button>

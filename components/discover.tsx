@@ -28,7 +28,19 @@ export function Discover({ draft }: { draft?: Campaign }) {
   const [query, setQuery] = useState(draft?.description || draft?.topics.join(', ') || '');
   const { data: d, session, post, pending, demo, openRun, navigate, openConnection } = useApp();
   const { settings: s } = d;
-  const folders = d.folders.filter(f => d.connections.some(v => v.id === f.connection_id && v.status !== 'disabled'));
+  const accounts = d.connections.filter(v => demo ? v.status !== 'disabled' :
+    v.provider === 'apollo' && ['active','waiting_credit','unknown'].includes(v.status));
+  const folders = d.folders.flatMap(f => {
+    const account = accounts.find(v => v.id === f.connection_id);
+    return account ? [{key:f.id, name:f.name, account, create:false}] : [];
+  });
+  // A connected account can be used even if the user skipped folder setup.
+  if (!demo) for (const account of accounts) {
+    if (!folders.some(f => f.account.id === account.id)) {
+      folders.push({key:account.id, name:'Apollo contacts', account, create:true});
+    }
+  }
+  const preferred = demo ? folders[0] : folders.find(f => f.account.status === 'active') ?? folders[0];
   const editor = useRef<HTMLTextAreaElement>(null);
   const folderPicker = useRef<HTMLSelectElement>(null);
   const [expanded, setExpanded] = useState(false);
@@ -52,39 +64,53 @@ export function Discover({ draft }: { draft?: Campaign }) {
   const industry = suggestions.industry;
   const topics = keywords ?? suggestions.topics;
   const name = [split(topics)[0] || 'Search', markets].join(' · ').slice(0,120);
-  const [chosenFolder, setFolder] = useState(draft ? draft.folder_id || '' : folders[0]?.id);
-  const folder = chosenFolder ?? folders[0]?.id ?? '';
+  const [chosenFolder, setFolder] = useState(draft?.folder_id === null ? '' :
+    folders.find(f => f.key === draft?.folder_id)?.key ?? preferred?.key);
+  const choice = chosenFolder ?? preferred?.key ?? '';
+  const selectedFolder = folders.find(f => f.key === choice) ?? folders.find(f => f.account.id === choice);
+  const folder = selectedFolder?.key ?? choice;
   const [auto, setAuto] = useState(false);
   const [limit, setLimit] = useState(draft?.max_credits_per_run ?? 5);
   const [scheduled, setScheduled] = useState(false);
   const [advanced, setAdvanced] = useState(Boolean(draft && !/^\d+ \d+ \* \* \*$/.test(draft.schedule)));
   const [issue, setIssue] = useState('');
   const [saved, setSaved] = useState<{id: string; fingerprint: string}>();
-  const conn = d.connections.find(v => v.id === folders.find(f => f.id === folder)?.connection_id);
+  const conn = selectedFolder?.account;
   const provider = conn?.provider ?? 'apollo';
   const billed = paidSearch(provider);
   const [approved, setApproved] = useState(false);
   const direct = !demo && goal === 'custom';
-  const domains = split(companies);
-  const domainsOnly = direct && !!domains.length && domains.every(c => {
+  const companyList = split(companies);
+  const domainsOnly = !!companyList.length && companyList.every(c => {
     const host = c.replace(/^https?:\/\//i,'').split('/')[0].replace(/^www\./i,'').replace(/\.$/,'');
     return /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(host)
       && !/\.(local|internal|example|localhost|invalid|home|test|onion|arpa|lan|corp)$/i.test(host);
   });
-  const autoReveal = !!conn && provider !== 'hunter' && !domainsOnly;
-  const allowSpend = demo || Boolean(s.spendEnabled && s.priceConfirmed);
+  const noGoogle = !demo && !s.googleConfigured;
+  const checkCareers = noGoogle && jobs;
+  const directDomains = direct && domainsOnly;
+  const manualOnly = directDomains || (noGoogle && !jobs);
+  const sourceSummary = demo ? 'Demo \u00b7 No real charges' : checkCareers ? 'Company careers pages' :
+    directDomains ? 'Direct domain search' : noGoogle ? 'Company websites' : 'Google searches may cost money';
+  const missingBalance = conn?.available === null;
+  const autoReveal = !!conn && provider !== 'hunter' && !manualOnly && !missingBalance;
+  const allowSpend = !missingBalance && (demo || Boolean(s.spendEnabled && s.priceConfirmed));
   async function save(form: HTMLFormElement, start: boolean) {
     if (busy) return;
     if (folder && !conn) return setIssue('Select an active folder under Advanced options.');
+    if (billed && missingBalance) return setIssue('Check the ' + providerNames[provider] + ' balance in Connections before starting a paid search.');
     if (billed && !allowSpend) return setIssue('Enable spending and confirm provider pricing in Settings first.');
     if (billed && !approved) return setIssue('Approve the domain search cost below or select a different folder.');
     if (folder && (!roleList.length || roleList.length > 50 || roleList.some(r=>r.length>120))) return setIssue('Choose 1 to 50 titles, up to 120 characters each.');
-    if (split(companies).length>50 || split(companies).some(c=>c.length>120)) return setIssue('Enter up to 50 company names, up to 120 characters each.');
+    if (checkCareers && start && (!domainsOnly || companyList.length > 12)) return setIssue('Enter 1 to 12 company domains to check careers pages, or see Connections for Google search setup.');
+    if (noGoogle && start && !jobs && !companyList.length) return setIssue('Enter a company name or domain, or configure DataForSEO to find companies automatically.');
+    if (noGoogle && start && !directDomains && companyList.length>12) return setIssue('Check up to 12 companies at a time without DataForSEO.');
+    if (companyList.length>50 || companyList.some(c=>c.length>120)) return setIssue('Enter up to 50 company names, up to 120 characters each.');
     const values = new FormData(form);
     const get = (key: string) => String(values.get(key) || '').trim();
     const [hour, min] = (get('time') || '09:00').split(':').map(Number);
     const input: Omit<Campaign, 'id'> = {
-      name:get('name') || name, goal, folder_id:folder || null, industry:industry.trim(), companies:split(companies), roles:folder ? roleList : [],
+      name:get('name') || name, goal, folder_id:folder || null, industry:industry.trim(), companies:companyList, roles:folder ? roleList : [],
       description:query.trim(), topics:split(topics), markets:split(markets.toUpperCase()), languages:split(get('languages')),
       allow_global_eligible: values.has('global'), platform:get('platform'), deal:brand ? 'paid_sponsorship' : jobs ? 'hiring' : 'custom',
       schedule:get('cron') || [min,hour,'*','*','*'].join(' '), timezone:get('timezone'), scheduled,
@@ -99,6 +125,12 @@ export function Discover({ draft }: { draft?: Campaign }) {
     if (!input.topics.length || !input.languages.length) return setIssue('Add a topic and language to search.');
     try { new Intl.DateTimeFormat('en', { timeZone: input.timezone }); } catch { return setIssue('Check the time zone. Use an IANA name like Asia/Kolkata.'); }
     setIssue('');
+    if (selectedFolder?.create) {
+      const created = await post<{id:string}>('folders', { name:selectedFolder.name, connection_id:selectedFolder.account.id });
+      if (!created) return;
+      setFolder(created.id);
+      input.folder_id = created.id;
+    }
     const fingerprint = JSON.stringify(input);
     const campaign = saved?.fingerprint === fingerprint ? saved : await post<{id:string}>('campaigns', input);
     if (!campaign) return;
@@ -121,7 +153,9 @@ export function Discover({ draft }: { draft?: Campaign }) {
     <header className="discover-hero">
       <Flight />
       <h1 aria-label="Discover">Discover <span>new leads</span></h1>
-      <p>Tell us about yourself and who you want to reach.</p>
+      <p>{demo ? 'Tell us about yourself and who you want to reach.' :
+        jobs ? 'Tell us what role you want and where you want to work.' :
+        'Describe your ideal companies and who you want to reach.'}</p>
       </header>
     <div className="goals" role="group" aria-label="Search goal">
         {choices.map(({ id, label, Icon }) =>
@@ -161,11 +195,30 @@ export function Discover({ draft }: { draft?: Campaign }) {
         </label>
         <datalist id="industries">{industries.map(name=><option key={name} value={name} />)}</datalist>
         <label className="field">Company names or domains
-          <span><Building2 /><input value={companies} onChange={e => { setCompanies(e.target.value); setApproved(false); }} placeholder="Optional, separate with commas" /></span>
+          <span><Building2 /><input value={companies} onChange={e => { setCompanies(e.target.value); setApproved(false); setIssue(''); }}
+            placeholder={checkCareers ? 'Company domains, separated by commas' : noGoogle ? 'Names or domains, separated by commas' : 'Optional, separate with commas'} /></span>
         </label>
       </div>
-      {direct && <small className="search-terms">Enter only company domains like example.com to skip Google.
-        {domainsOnly && conn && provider !== 'hunter' && ' Review and reveal emails manually for these companies.'}</small>}
+      {!demo && <div className="search-sources">
+        <div>
+          <strong>{jobs ? 'Hiring companies' : 'Companies'}</strong>
+          <small>{checkCareers ? 'Enter up to 12 company domains to check their careers pages for matching openings.' :
+            jobs ? 'We search websites for companies hiring for your role.' :
+            directDomains ? 'We use the company domains you entered and skip Google.' :
+            noGoogle ? 'Enter 1 to 12 company names or domains. We check their websites.' :
+            'We search websites for companies that match your request.'}
+            {noGoogle && brand && ' Sponsorship is unconfirmed.'}
+            {!noGoogle && direct && !domainsOnly && ' Enter only domains to skip Google.'}</small>
+        </div>
+        <div>
+          <strong>{conn ? jobs ? 'Recruiters and HR teams on Apollo' : 'Contacts on Apollo' : 'Companies only'}</strong>
+          <small>{conn ? 'Only Apollo supplies names, job titles, work emails and phone numbers.' :
+            folders.length ? 'Contact search is off. Choose an Apollo folder to include people.' :
+            'Connect Apollo to find people by job title and reveal emails and phone numbers.'}
+            {conn && manualOnly && ' Reveal contact details manually.'}
+            {selectedFolder?.create && ' Saving or starting creates an Apollo contacts folder.'}</small>
+        </div>
+      </div>}
       {query.trim() && <div className="interpretation">
         <div className="between">
           <strong role="status">{busy ? 'Reading your request locally...' :
@@ -209,23 +262,24 @@ export function Discover({ draft }: { draft?: Campaign }) {
         </div>
       </section>
       <section className="form-section">
-        <div className="between"><h2>Contact provider</h2>
-          <button type="button" className="text-btn" onClick={() => openConnection(!!d.connections.length)}><Plus />{d.connections.length ? 'New folder' : 'Connect provider'}</button>
+        <div className="between"><h2>{demo ? 'Contact provider' : 'Apollo contacts'}</h2>
+          <button type="button" className="text-btn" onClick={() => openConnection(!!accounts.length)}><Plus />{accounts.length ? 'New folder' : demo ? 'Connect provider' : 'Connect Apollo'}</button>
         </div>
         <div className="field-grid">
           <label className="field full">Folder
             <select ref={folderPicker} value={folder} onChange={e => { setFolder(e.target.value); setAuto(false); setApproved(false); setIssue(''); }}>
               <option value="">Companies only · No contact search</option>
-              {folders.map(f => {
-                const account = d.connections.find(v => v.id === f.connection_id);
-                return <option key={f.id} value={f.id}>{f.name} · {account?.label}{account && account.provider !== 'apollo' && ' (' + providerNames[account.provider] + ')'}</option>;
-              })}
+              {folder && !conn && <option value={folder} disabled>Folder unavailable</option>}
+              {folders.map(({key,name,account,create}) => <option key={key} value={key}>
+                {create && 'Create '}{name} · {account.label}{account.provider !== 'apollo' && ' (' + providerNames[account.provider] + ')'}
+              </option>)}
             </select>
           </label>
           {folder && <>
             <label className="field">Max credits per run<input required type="number" min={(autoReveal && auto) || billed ? 1 : 0} max={1000000} value={limit} onChange={e => { setLimit(Number(e.target.value)); setApproved(false); }} /></label>
             {provider !== 'hunter' && <>
             <label className="field">Backup contacts per company<input required name="backups" min="0" max="100" type="number" defaultValue={draft?.backup_per_brand ?? 1} /></label>
+            {conn && provider==='apollo' && !!d.settings.phoneEnabled && <small className="full">A manual phone reveal needs at least 9 credits left in the run.</small>}
             {autoReveal && <label className="check full"><input type="checkbox" checked={auto} disabled={!allowSpend}
               onChange={e => setAuto(e.target.checked)} /> Automatically reveal eligible work emails</label>}
             {autoReveal && auto && <label className="field">Minimum score<input required type="number" min="0" max="100" name="score" defaultValue={draft?.auto_reveal_score ?? 70} /></label>}
@@ -243,7 +297,11 @@ export function Discover({ draft }: { draft?: Campaign }) {
         </div>
       </section>
     </details>
-    {billed && <div className="provider-notice">
+    {missingBalance && <div className="provider-notice">
+      {providerNames[provider]} balance unavailable. {billed ? 'Paid searches are paused.' : 'Free searches can run if permitted. Email reveals are paused.'}
+      {' '}<button type="button" className="text-btn" onClick={() => navigate('Connections')}>Check connection</button>
+    </div>}
+    {billed && !missingBalance && <div className="provider-notice">
       <label className="check"><input type="checkbox" disabled={!allowSpend} checked={approved && allowSpend}
         onChange={e => {setApproved(e.target.checked);setIssue('');}} />
         <span>Allow {providerNames[provider]} to spend up to one {demo && 'demo '}credit per domain on {scheduled ? 'each scheduled or manual run' : 'this search'}.</span>
@@ -256,14 +314,15 @@ export function Discover({ draft }: { draft?: Campaign }) {
       <div>
         <span><Globe2 />{markets.toUpperCase()} &middot;
           <button type="button" className="text-btn provider-switch" onClick={() => {
-            if (!folders.length) return openConnection(!!d.connections.length);
+            if (!folders.length && !folder) return openConnection(!!accounts.length);
             const details = folderPicker.current?.closest('details');
             if (details) details.open = true;
             folderPicker.current?.focus();
-          }}>{conn ? providerNames[provider] + ' · ' + conn.label : folders.length ? 'Companies only' : 'Connect provider'} <ChevronDown /></button>
+          }}>{conn ? providerNames[provider] + ' · ' + conn.label : folder ? 'Folder unavailable' :
+            folders.length ? 'Companies only' : demo ? 'Connect provider' : 'Connect Apollo'} <ChevronDown /></button>
         </span>
-        <small>{demo ? 'Demo \u00b7 No real charges' : domainsOnly ? 'Direct domain search' : 'Google searches may cost money'}
-          {folder && provider !== 'hunter' && (autoReveal && auto && allowSpend ? ' \u00b7 Auto-reveal up to ' + limit + ' credits' : ' \u00b7 Manual email reveals')}
+        <small>{sourceSummary}
+          {folder && !missingBalance && provider !== 'hunter' && (autoReveal && auto && allowSpend ? ' \u00b7 Auto-reveal up to ' + limit + ' credits' : ' \u00b7 Manual email reveals')}
           {scheduled && ' \u00b7 Recurring search'}</small>
       </div>
       <div className="quick-actions">

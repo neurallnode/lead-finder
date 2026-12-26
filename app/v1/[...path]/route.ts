@@ -7,6 +7,7 @@ import { authorizeDownload, listFiles, spreadsheet } from '../../../server/expor
 import { check, found, guardHost, json, readBody, report } from '../../../server/http'
 import { mutation } from '../../../server/mutations'
 import { completeOAuth } from '../../../server/oauth'
+import { beginMcp, completeMcp } from '../../../server/mcp'
 import { read } from '../../../server/queries'
 import { uuid } from '../../../server/validation'
 
@@ -22,6 +23,9 @@ async function handle(request:Request) {
   if (request.method === 'POST') {
     const key = verifyMutation(request,token)
     const body = await readBody(request)
+    if (/^connections\/[^/]+\/mcp$/.test(path)) {
+      return beginMcp(token,key,request.headers.get('origin')!,path.split('/')[1],body)
+    }
     if (path === 'interpret') {
       await tx(db => authenticate(db,token))
       return json(await interpret(body))
@@ -36,6 +40,7 @@ async function handle(request:Request) {
     })
   }
   if (path === 'session') return session(token)
+  if (path === 'connections/apollo/mcp/callback') return completeMcp(token,searchParams,request.headers.get('host'))
   if (path === 'connections/apollo/callback') return completeOAuth(token,searchParams)
   if (/^runs\/[^/]+\/events$/.test(path)) return stream(request,token,uuid.parse(path.split('/')[1]))
   if (/^exports\/[^/]+$/.test(path) && searchParams.get('download') === 'true') {

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ArrowUpRight, BriefcaseBusiness, Calendar, Clock3, CopyPlus, Crosshair, Download, FileSpreadsheet, LoaderCircle, Megaphone, Pause, Play, Plus, RefreshCw, X } from 'lucide-react';
-import type { Dashboard, ExportFile, Run } from '../lib/types';
+import type { Connection, Dashboard, ExportFile, Run } from '../lib/types';
 import { providerNames } from '../lib/sources';
 import { Badge, Dialog, Empty, SectionHead, dateLabel, pretty } from './common';
 import { connectionFor, inProgress, runName, useApp } from './session';
@@ -10,30 +10,71 @@ function runProvider(data: Dashboard, run?: Run) {
   return campaign?.folder_id ? ' · ' + providerNames[campaign.contact_source] : '';
 }
 
+export function mcpHint(conn: Connection, run: Run) {
+  if (run.blocker === 'mcp_access_denied') return pretty('mcp_access_denied');
+  if (conn.mcp_connected) return 'Apollo MCP is connected. Retry this search for profiles only.';
+  return 'The API key cannot search people. Sign in with the same Apollo account to retry this search for profiles only.';
+}
+
+export function ApolloMcpButton({ conn, run }: { conn: Connection; run?: Run }) {
+  const { pending, post, demo } = useApp();
+  const [invalidLink, setInvalidLink] = useState(false);
+  if (demo || conn.provider !== 'apollo' || conn.status === 'disabled') return null;
+  if (conn.mcp_connected && run?.blocker !== 'mcp_access_denied') {
+    return run ? <button className="btn primary small" disabled={pending} onClick={()=>post('runs/'+run.id+'/resume')}>
+      <Play /> Retry with MCP
+    </button> : <button className="btn small" disabled={pending} onClick={()=>post('connections/'+conn.id+'/mcp-disconnect',{},'Apollo MCP disconnected. Your API key is still connected.')}>
+      Unlink MCP
+    </button>;
+  }
+  const connect = async () => {
+    setInvalidLink(false);
+    const response = await post<{authorization_url:string}>('connections/'+conn.id+'/mcp',run ? {run_id:run.id} : {});
+    if (!response) return;
+    try {
+      const url = new URL(response.authorization_url);
+      if (url.protocol === 'https:' && url.origin === 'https://mcp.apollo.io' && !url.username && !url.password) {
+        location.assign(url.href);
+        return;
+      }
+    } catch { /* Never navigate on a malformed response. */ }
+    setInvalidLink(true);
+  };
+  return <>
+    <button className={run?'btn small primary':'btn small'} disabled={pending} onClick={connect}>Connect Apollo MCP <ArrowUpRight /></button>
+    {invalidLink && <p role="alert" className="error-text">{pretty('mcp_setup_failed')}</p>}
+  </>;
+}
+
 export function RunInfo({ run, history = false }: { run: Run; history?: boolean }) {
-  const { data, pending, post, openRun, exportRun } = useApp();
+  const { data, pending, post, openRun, exportRun, demo } = useApp();
   const [confirm, setConfirm] = useState(false);
   const active = inProgress(run);
   const paused = run.status === 'paused';
+  const denied = run.status==='needs_connection' && (run.blocker==='mcp_access_denied' || data.opportunities.some(o=>o.run_id===run.id && o.contact_status==='search_access_needed'));
+  const conn = denied && !demo ? connectionFor(data,data.campaigns.find(c=>c.id===run.campaign_id)) : undefined;
+  const mcp = conn?.provider==='apollo' && conn.status!=='disabled' ? conn : undefined;
+  const people = new Set(data.opportunities.filter(o=>o.run_id===run.id).flatMap(o=>o.contacts.map(p=>p.apollo_person_id))).size;
   const control = (action: string) => post('runs/' + run.id + '/' + action);
   const p = run.progress;
   return <article className={history ? 'entry history-row' : 'entry panel run-card'}>
     <div className="line manage-lead">
       {history && <span className="big-icon"><Clock3 /></span>}
       <div>
-        <div className="actions"><h3>{runName(data,run)}</h3><Badge value={run.status} />
+        <div className="actions"><h3>{runName(data,run)}</h3><Badge value={denied?'search_access_needed':run.status} />
           {active && <span className="line"><LoaderCircle className="spin" />{pretty(p.stage)}</span>}
         </div>
-        <p>{dateLabel(run.created_at)}{runProvider(data,run)} · {p.brands} companies · {p.contacts} contacts{p.pending > 0 && ' · ' + p.pending + ' pending'}</p>
-        {run.blocker && <p className="error-text">{pretty(run.blocker)}</p>}
+        <p>{dateLabel(run.created_at)}{runProvider(data,run)} · {p.brands} {p.brands===1?'company':'companies'} · {people} contacts{p.pending > 0 && ' · ' + p.pending + ' pending'}</p>
+        {mcp ? <p>{mcpHint(mcp,run)}</p> : run.blocker && <p className="error-text">{pretty(denied?'apollo_search_denied':run.blocker)}</p>}
         {run.next_check_at && <small>Next check {dateLabel(run.next_check_at)}</small>}
       </div>
     </div>
     <div className="run-cost"><strong>{run.credits_spent}</strong> credits used{run.credits_held > 0 && <small>{run.credits_held} held</small>}</div>
     <div className="actions">
       {history && <button className="btn small" onClick={() => openRun(run.id)}>Results <ArrowUpRight /></button>}
-      {(active || paused || run.status === 'failed') && <button disabled={pending} className="btn small" onClick={() => control(active ? 'pause' : 'resume')}>
-        {active ? <><Pause /> Pause</> : <><Play /> {paused ? 'Resume' : 'Retry'}</>}
+      {mcp && <ApolloMcpButton conn={mcp} run={run} />}
+      {(active || paused || (denied && !mcp?.mcp_connected) || run.status === 'failed') && <button disabled={pending} className="btn small" onClick={() => control(active ? 'pause' : 'resume')}>
+        {active ? <><Pause /> Pause</> : <><Play /> {paused ? 'Resume' : mcp ? 'Retry with API key' : denied ? 'Retry Apollo search' : 'Retry'}</>}
       </button>}
       {!['completed','cancelled','failed'].includes(run.status) &&
         <button className="btn small" disabled={pending} onClick={() => setConfirm(true)}><X /> Cancel</button>}

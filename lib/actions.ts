@@ -44,7 +44,14 @@ export async function refreshConnection(db:DB,id:string){
  const r=await db.query('UPDATE connections SET next_check_at=now() WHERE id=$1 AND owner_id=$2 AND enabled',[id,USER])
  if(!r.rowCount)throw Error('not_found')
 }
+export async function unlinkMcp(db:DB,id:string){
+ const current=required((await db.query("SELECT mcp_ref FROM connections WHERE id=$1 AND owner_id=$2 FOR UPDATE",[id,USER])).rows[0])
+ await db.query("DELETE FROM oauth_state WHERE workspace_id=$1 AND mcp->>'id'=$2",[W,id])
+ await db.query("UPDATE connections SET mcp_ref=NULL,mcp_expires_at=NULL,mcp_refresh_started=NULL WHERE id=$1",[id])
+ if(current.mcp_ref)retireGrant(db,current.mcp_ref)
+}
 export async function disconnect(db:DB,id:string){
+ await unlinkMcp(db,id)
  const row=required((await db.query(`UPDATE connections SET enabled=false,status='disabled',next_check_at=NULL,version=version+1 WHERE id=$1 AND owner_id=$2 RETURNING secret_ref`,[id,USER])).rows[0])
  if(!DEMO)retireGrant(db,row.secret_ref)
  await db.query(`UPDATE campaigns SET filters=jsonb_set(filters,'{scheduled}','false') WHERE connection_id=$1`,[id])
@@ -79,6 +86,7 @@ export async function publish(db:DB,id:string){
 }
 export async function startRun(db:DB,campaignId:string,slot:string=randomUUID()):Promise<string>{
  const c=required((await db.query('SELECT * FROM campaigns WHERE id=$1',[campaignId])).rows[0])
+ if(!DEMO && c.filters.contact_source!=='apollo')throw Error('apollo_required')
  const r=await db.query(`INSERT INTO runs(workspace_id,campaign_id,connection_id,run_key,remaining,snapshot,created_by)
  VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING RETURNING id`,[W,c.id,c.connection_id,slot,c.max_per_run,{...c.filters,id:c.id},USER])
  if(!r.rowCount)return (await db.query('SELECT id FROM runs WHERE campaign_id=$1 AND run_key=$2',[c.id,slot])).rows[0].id
@@ -90,8 +98,8 @@ export async function startRun(db:DB,campaignId:string,slot:string=randomUUID())
 
 async function cancelPending(db:DB,where:string,value:string){
  const r=await db.query(`UPDATE jobs j SET state='cancelled',lease_token=NULL,lease_until=NULL WHERE (`+where+`)
- AND state IN ('ready','waiting_credit','needs_connection','leased') RETURNING run_id,apollo_person_id`,[value])
- for(const j of r.rows)if(j.apollo_person_id)await db.query("UPDATE contacts SET status='ready' WHERE apollo_person_id=$1 AND status IN ('pending','waiting_credit')",[j.apollo_person_id])
+ AND state IN ('ready','waiting_credit','needs_connection','leased') RETURNING run_id,apollo_person_id,payload`,[value])
+ for(const j of r.rows)if(j.apollo_person_id&&j.payload.kind!=='phone')await db.query("UPDATE contacts SET status='ready' WHERE apollo_person_id=$1 AND status IN ('pending','waiting_credit')",[j.apollo_person_id])
  for(const id of new Set(r.rows.map(j=>j.run_id)))await publish(db,id)
 }
 export async function restoreCandidates(db:DB,jobs:{apollo_person_id?:string|null}[]){
@@ -106,6 +114,7 @@ export async function controlRun(db:DB,id:string,action:'pause'|'resume'|'cancel
  if(action==='resume'){
   const jobs=await db.query(`UPDATE jobs SET state='ready',reason=NULL,next_at=now() WHERE run_id=$1
    AND state IN ('waiting_credit','needs_connection','failed')
+   AND payload->>'kind' IS DISTINCT FROM 'phone'
    AND NOT EXISTS(SELECT FROM attempts WHERE job_id=jobs.id AND state IN ('reserved','sent','uncertain','settled'))
    RETURNING apollo_person_id`,[id])
   await restoreCandidates(db,jobs.rows)
@@ -133,17 +142,23 @@ export async function reveal(db:DB,id:string,body:{mode:'first'|'selected'|'all_
  const r=required((await db.query(`SELECT o.*,r.status run_status,r.connection_id,r.remaining,r.snapshot,g.enabled
  FROM opportunities o JOIN runs r ON r.id=o.run_id LEFT JOIN connections g ON g.id=r.connection_id
  WHERE o.id=$1 AND r.created_by=$2 FOR UPDATE OF r`,[id,USER])).rows[0])
+ if(!DEMO && r.snapshot.contact_source!=='apollo')throw Error('apollo_required')
  if(r.snapshot.contact_source==='hunter')throw Error('conflict')
  if(!r.enabled||r.status==='suppressed'||r.lead.needs_review||['cancelled','failed','paused'].includes(r.run_status))throw Error('conflict')
  if(!await spendEnabled(db)||(!DEMO&&process.env.LF_MAX_REVEAL_COST!=='1'))throw Error('spend_disabled')
  const rows=(await db.query(`SELECT c.apollo_person_id,c.status FROM candidates p JOIN contacts c USING(workspace_id,apollo_person_id)
- WHERE p.opportunity_id=$1 ORDER BY p.rank DESC FOR UPDATE OF c`,[id])).rows
+  WHERE p.opportunity_id=$1 AND c.source=$2 AND c.brand_id=$3 ORDER BY p.rank DESC FOR UPDATE OF c`,[id,r.snapshot.contact_source,r.brand_id])).rows
  if(body.apollo_person_ids?.some(x=>!rows.some(c=>c.apollo_person_id===x)))throw Error('not_found')
  const limit=Math.min(body.max_credits,r.remaining,body.mode==='first'?1:rows.length)
  let added=0
  for(const c of rows){
   if(added>=limit)break
   if(body.apollo_person_ids&&!body.apollo_person_ids.includes(c.apollo_person_id))continue
+  if((await db.query(`SELECT FROM jobs WHERE apollo_person_id=$1 AND payload->>'kind'='phone'
+    AND state IN ('ready','leased','dispatched','unknown_charge')`,[c.apollo_person_id])).rowCount){
+   if(body.mode==='selected')throw Error('conflict')
+   continue
+  }
   if(c.status!=='ready'){
    await db.query("INSERT INTO audit(workspace_id,action,resource_id) VALUES($1,'duplicate',$2)",[W,id])
    if(body.mode==='first')break
