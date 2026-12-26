@@ -96,7 +96,24 @@ function Workspace({ session, reload, dark, toggle }: {
     const id = ++sequence.current;
     try {
       const next = await request<Dashboard>('dashboard');
-      if (id === sequence.current) { setData(next); setError(''); }
+      if (id === sequence.current) {
+        setData(next);
+        setError('');
+        const url = new URL(location.href);
+        const mcp = url.searchParams.get('mcp');
+        if (mcp) {
+          url.searchParams.delete('mcp');
+          history.replaceState(history.state,'',url);
+          if (mcp === 'connected' && next.connections.some(c=>c.mcp_connected)) {
+            setToast({text:'Apollo MCP connected for People Search.',error:false});
+          } else if (mcp === 'cancelled') {
+            setToast({text:'Apollo sign-in cancelled.',error:false});
+          } else if (mcp === 'expired' || mcp === 'failed' || mcp === 'connected') {
+            setToast({text:mcp === 'expired' ? 'Apollo sign-in expired. Connect Apollo MCP again.' :
+              'Could not connect Apollo MCP. Check your account and try again.',error:true});
+          }
+        }
+      }
     } catch (e) {
       if (id !== sequence.current) return;
       if (e instanceof ApiError && e.status === 401) setExpired(true);

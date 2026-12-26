@@ -10,6 +10,8 @@
 .provider-form {gap:15px}
 .provider-form p {font-size:13px}
 .provider-form .error-text {color:var(--danger)}
+.provider-guide p {margin:7px 0;overflow-wrap:anywhere}
+.provider-guide a {display:inline-flex;align-items:center;gap:4px;font-size:13px}
 .topbar .total-credits {border:1px solid var(--line);background:var(--hover);padding:6px 9px;gap:7px}
 .topbar .total-credits:hover {border-color:var(--stroke);background:var(--soft)}
 .topbar .total-credits svg:first-child {color:var(--blue)}

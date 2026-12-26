@@ -44,6 +44,7 @@ export const profiles: Profile[] = [
       'Recruiting Manager', 'Recruitment Manager', 'Campus Recruiter', 'Recruiting Lead',
       'Talent Sourcer', 'Talent Sourcing Specialist', 'Recruitment Consultant', 'Head of Recruitment',
       'Director of Talent Acquisition', 'Talent Acquisition Executive', 'HR Recruiter',
+      'HR Recruitment Manager', 'HR Talent Acquisition Specialist', 'Human Resources Recruiter',
     ],
   },
   {

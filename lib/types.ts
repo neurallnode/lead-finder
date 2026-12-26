@@ -11,6 +11,7 @@ export type Campaign = {
   max_credits_per_run: number; on_zero_credits: 'wait'
 }
 export type Contact = {
+  phone?:string|null; phone_status?:string|null
   apollo_person_id: string; source:Provider; name: string|null; job_title: string|null
   work_email: string|null; email_status: string|null; observed_at?: string|null
   rank?: number; status?: string
@@ -19,7 +20,7 @@ export type Lead = {
   domain: string; brand:string; business_summary: string|null; deal:string; market:string|null
   meta_coverage:'observed'|'unknown'|'no_result_in_covered_scope'
   score: number; score_breakdown: Record<string,number>
-  evidence: {source:'meta'|'google'; url:string; observed_at:string; signal:string; market?:string|null; event_date?:string|null}[]
+  evidence: {source:'meta'|'google'|'website'; url:string; observed_at:string; signal:string; market?:string|null; event_date?:string|null}[]
   eligible:boolean; industry:string; needs_review?:boolean
 }
 export type DiscoveryContext = {
@@ -29,6 +30,7 @@ export type DiscoveryContext = {
 }
 export type Opportunity = Lead & {id:string; run_id:string; contact_status:string; contacts:Contact[]}
 export type Connection = {
+  mcp_connected?:boolean
   provider:Provider; pool_id:string; pool_available:number|null;
   id:string; label:string; status:string; available:number|null; checked_at:string|null
   owner_label:string; team_hint:string; next_check_at:string|null; cycle_end:string|null

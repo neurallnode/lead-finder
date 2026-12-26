@@ -1,6 +1,6 @@
 import type {PoolClient} from 'pg'
 import type {Dashboard, Opportunity, Run, Contact} from './types'
-import {USER} from './db'
+import {DEMO,USER} from './db'
 import {decrypt,digest} from './vault'
 
 export function required<T>(value:T|undefined):T{
@@ -16,21 +16,36 @@ export async function getRun(db:PoolClient,id:string):Promise<Run>{
  return required((await db.query(runsQuery,[id])).rows[0])
 }
 export async function opportunities(db:PoolClient,runId?:string):Promise<Opportunity[]>{
- const result=await db.query(`SELECT o.id,o.run_id,o.lead,o.status,r.connection_id,g.enabled,c.source,c.apollo_person_id,c.person_name,
+ const result=await db.query(`SELECT o.id,o.run_id,o.lead,o.status,r.connection_id,g.enabled,
+ g.provider='apollo' AND o.status='needs_connection' AND EXISTS (
+   SELECT FROM jobs j WHERE j.opportunity_id=o.id AND j.stage='search' AND j.state='needs_connection'
+   AND j.reason IN ('apollo_search_denied','forbidden','mcp_access_denied')
+ ) AS search_denied,c.source,c.apollo_person_id,c.person_name,
  c.job_title,c.status candidate_status,c.email_status,c.email_observed_at,c.email_ciphertext,c.grant_id,p.rank,
- p.search_name,p.search_title,p.checked_at
+ p.search_name,p.search_title,p.checked_at,ph.state phone_state,ph.payload->>'phoneCipher' phone_cipher
  FROM opportunities o JOIN runs r ON r.id=o.run_id
- LEFT JOIN connections g ON g.id=r.connection_id AND g.owner_id=r.created_by
+ LEFT JOIN connections g ON g.id=r.connection_id AND g.owner_id=r.created_by AND ($3::boolean OR g.provider='apollo')
  LEFT JOIN candidates p ON p.opportunity_id=o.id AND g.enabled
- LEFT JOIN contacts c ON c.apollo_person_id=p.apollo_person_id AND c.brand_id=o.brand_id
+ LEFT JOIN contacts c ON c.apollo_person_id=p.apollo_person_id AND c.brand_id=o.brand_id AND c.source=g.provider
  AND c.status<>'suppressed' AND NOT EXISTS(SELECT FROM suppressions s WHERE
    (s.kind='person' AND s.value_key=p.apollo_person_id) OR (s.kind='email' AND s.value_key=c.email_hash))
+ LEFT JOIN LATERAL (
+   SELECT state,payload FROM jobs WHERE connection_id=g.id AND apollo_person_id=c.apollo_person_id
+    AND brand_id=o.brand_id AND payload->>'kind'='phone' AND state<>'cancelled'
+    ORDER BY created_at DESC LIMIT 1
+ ) ph ON c.source='apollo'
  WHERE ($1::uuid IS NULL OR o.run_id=$1) AND r.created_by=$2 AND o.status<>'suppressed'
  AND NOT EXISTS(SELECT FROM suppressions s WHERE s.kind='domain' AND s.value_key=o.lead->>'domain')
- ORDER BY r.created_at DESC,(o.lead->>'score')::int DESC,o.id,p.rank DESC`,[runId??null,USER])
+ ORDER BY r.created_at DESC,(o.lead->>'score')::int DESC,o.id,p.rank DESC`,[runId??null,USER,DEMO])
  const out=new Map<string,Opportunity>()
  for(const row of result.rows){
-  const op:Opportunity=out.get(row.id)??{...row.lead,id:row.id,run_id:row.run_id,contacts:[],contact_status:row.enabled?row.status:'needs_connection'}
+  const status=!row.connection_id?'companies_only':!row.enabled?'needs_connection':row.search_denied?'search_access_needed':row.status
+  const op:Opportunity=out.get(row.id)??{...row.lead,id:row.id,run_id:row.run_id,contacts:[],contact_status:status}
+  // Historical records can contain public site text. Never expose it as a contact source.
+  if(!DEMO){
+   op.business_summary=null
+   if('publicContact' in op)delete op.publicContact
+  }
   out.set(row.id,op)
   if(!row.apollo_person_id)continue
   const visible=row.connection_id===row.grant_id&&row.email_status==='verified'&&row.email_ciphertext
@@ -38,6 +53,11 @@ export async function opportunities(db:PoolClient,runId?:string):Promise<Opportu
    job_title:visible?row.job_title:row.search_title,rank:row.rank,status:visible?'verified_work':row.candidate_status==='verified_work'?'already_revealed':row.candidate_status,
    email_status:visible?'verified':null,observed_at:visible?row.email_observed_at:row.checked_at,
    work_email:visible?decrypt(row.email_ciphertext.toString()):null}
+  if(row.phone_state){
+   contact.phone=row.phone_cipher?decrypt(row.phone_cipher):null
+   contact.phone_status=row.phone_state==='done'?(contact.phone?'available':'no_match'):
+    ['leased','ready','dispatched'].includes(row.phone_state)?'pending':row.phone_state
+  }
   op.contacts.push(contact)
   if(visible)op.contact_status='verified_work'
  }
@@ -49,6 +69,7 @@ export async function opportunities(db:PoolClient,runId?:string):Promise<Opportu
 }
 export async function dashboard(db:PoolClient):Promise<Omit<Dashboard,'exports'>>{
  const connections=(await db.query(`SELECT c.id,c.label,c.provider,c.team_id,
+ c.enabled AND c.mcp_ref IS NOT NULL AS mcp_connected,
  CASE WHEN c.enabled AND c.status IN ('active','waiting_credit') AND c.valid_until>now() AND t.valid_until>now() THEN t.available END pool_available,
  CASE WHEN NOT c.enabled THEN 'disabled' WHEN c.status='active' AND least(c.available,t.available)=0 THEN 'waiting_credit' ELSE c.status END status,
  CASE WHEN c.enabled AND c.status IN ('active','waiting_credit') AND c.valid_until>now() AND t.valid_until>now() THEN least(c.available,t.available) END available,

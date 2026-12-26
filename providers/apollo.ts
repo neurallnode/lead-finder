@@ -33,20 +33,38 @@ export async function apolloToken(config: OAuthConfig & { clientSecret:string },
   return { access_token, refresh_token, expires_in }
 }
 
-async function apollo(key: string | null, path: string, method: 'GET'|'POST', params?: URLSearchParams) {
+export async function apollo(key: string | null, path: string, method: 'GET'|'POST', params?: URLSearchParams,
+  policy?: Parameters<typeof requestJson>[4]) {
   if (!key || !key.trim() || key.trim() === 'Bearer') throw new ProviderError('needs_connection')
   const url = new URL('https://api.apollo.io/api/v1/' + path)
   if (params) url.search = params.toString()
-  const headers = new Headers({ Accept:'application/json' })
+  const headers = new Headers({ Accept:'application/json','Content-Type':'application/json','Cache-Control':'no-cache' })
   if (key.startsWith('Bearer ')) headers.set('Authorization',key)
   else headers.set('X-Api-Key',key)
-  return requestJson(url,{ method, headers },path === 'people/match')
+  return requestJson(url,{ method, headers },path === 'people/match',undefined,policy)
+}
+
+export function apolloAccessError(error: unknown) {
+  return error instanceof ProviderError && ['needs_connection','forbidden','invalid_config'].includes(error.code)
+}
+
+// Apollo's key test is independent of the profile and credit report scopes.
+// HTTP 200 alone also occurs for unauthenticated callers.
+export async function checkApolloKey(key: string) {
+  const health = await apollo(key,'auth/health','GET')
+  if (health.healthy !== true) throw new ProviderError('provider_unavailable')
+  if (health.is_logged_in !== true) throw new ProviderError('needs_connection')
 }
 
 export async function balance(key: string) {
   const user = await apollo(key,'users/api_profile','GET',new URLSearchParams({include_credit_usage:'true'}))
   if (!text(user.team_id) || !text(user.id)) throw new ProviderError('needs_connection')
-  const usage = await apollo(key,'usage_stats/credit_usage_stats','POST')
+  const usage = await apollo(key,'usage_stats/credit_usage_stats','POST').catch((error):Json => {
+    if (key.startsWith('Bearer ') || !apolloAccessError(error)) throw error
+    // An authenticated user may lack the team report permission. Never
+    // substitute their personal allowance for the shared balance.
+    return {}
+  })
   return {
     user:text(user.id), team:text(user.team_id),
     userCredits: credits(user.num_credits_remaining),
@@ -55,7 +73,7 @@ export async function balance(key: string) {
   }
 }
 
-function currentEmployer(person: Json, domain: string, brand?: string) {
+export function currentEmployer(person: Json, domain: string, brand?: string) {
   const org = record(person.organization)
   const history = records(person.employment_history)
   if (person.current_employer === false || person.current === false || person.current_employer_confirmed === false) return false
@@ -65,9 +83,11 @@ function currentEmployer(person: Json, domain: string, brand?: string) {
   if (rawDomain) {
     if (domainOf(rawDomain) !== domain) return false
   } else {
-    const company = compact(text(org.name))
-    if (!brand || !company || company !== compact(brand) ||
-      (company !== compact(domain.split('.')[0]) && company !== compact(domain))) return false
+    const company = text(org.name)
+    const stem = compact(domain.split('.')[0])
+    const base = (s:string) => compact(s.replace(/(?:[\s,.]+(?:pvt|private|ltd|limited|inc|llc|corp|corporation|plc|gmbh)\.?)+$/i,''))
+    const matches = (s:string) => s.toLowerCase() === domain || compact(s) === stem || base(s) === stem
+    if (!brand || !company || !matches(company) || !matches(brand)) return false
   }
   if (!history.length) return true
   return history.some(job => {
@@ -77,12 +97,15 @@ function currentEmployer(person: Json, domain: string, brand?: string) {
   })
 }
 
-function candidate(titleRank: (title:string) => number, lead: Lead, p: Json): Contact | null {
+function candidate(titleRank: (title:string) => number, lead: Lead, p: Json, mcp: boolean): Contact | null {
   const id = text(p.id)
   const job_title = text(p.title)
   const rank = titleRank(job_title)
-  if (!id || !rank || p.has_email !== true || !currentEmployer(p,lead.domain,lead.brand)) return null
-  const name = [text(p.first_name),text(p.last_name_obfuscated)].filter(Boolean).join(' ')
+  // MCP may omit the availability flag even for a verified search. No
+  // search response, including one with an email field, constitutes a reveal.
+  if (!id || !rank || (p.has_email !== true && !(mcp && p.has_email == null)) ||
+    !currentEmployer(p,lead.domain,lead.brand)) return null
+  const name = [text(p.first_name),text(p.last_name_obfuscated)].filter(Boolean).join(' ') || text(p.name)
   return {
     apollo_person_id:id, source:'apollo', name:name || null, job_title,
     work_email:null, email_status:null, rank, status:'ready', observed_at:new Date().toISOString(),
@@ -90,6 +113,19 @@ function candidate(titleRank: (title:string) => number, lead: Lead, p: Json): Co
 }
 
 export async function search(c: Campaign, lead: Lead, key: string|null, demo: boolean): Promise<Contact[]> {
+  return searchPeople(c,lead,demo,'rest',async (terms,similar,page,pageSize) => {
+    const args = new URLSearchParams({
+      'q_organization_domains_list[]':lead.domain,
+      'contact_email_status[]':'verified', include_similar_titles:String(similar),
+      page:String(page), per_page:String(pageSize),
+    })
+    for (const title of terms) args.append('person_titles[]',title)
+    return apollo(key,'mixed_people/api_search','POST',args)
+  })
+}
+
+type RequestPage = (terms:string[],similar:boolean,page:number,pageSize:number)=>Promise<Json | null>
+export async function searchPeople(c: Campaign, lead: Lead, demo: boolean, mode: 'rest'|'mcp', requestPage: RequestPage): Promise<Contact[]> {
   if (c.contact_source !== 'apollo') throw new ProviderError('invalid_config')
   if (lead.needs_review || (c.goal === 'jobs' && lead.deal !== 'hiring')) return []
   if (demo) return demoSearch(c,lead)
@@ -104,16 +140,11 @@ export async function search(c: Campaign, lead: Lead, key: string|null, demo: bo
   // recheck the returned titles against the same approved list locally.
   for (const similar of [false,true]) {
     for (let page = 1; page <= 2; page++) {
-      const args = new URLSearchParams({
-        'q_organization_domains_list[]':lead.domain,
-        'contact_email_status[]':'verified', include_similar_titles:String(similar),
-        page:String(page), per_page:String(pageSize),
-      })
-      for (const title of terms) args.append('person_titles[]',title)
-      const data = await apollo(key,'mixed_people/api_search','POST',args)
+      const data = await requestPage(terms,similar,page,pageSize)
+      if (!data) break
       if (!Array.isArray(data.people)) throw new ProviderError('invalid_response')
       for (const p of records(data.people).slice(0,pageSize)) {
-        const person = candidate(rank,lead,p)
+        const person = candidate(rank,lead,p,mode==='mcp')
         if (person && !found.has(person.apollo_person_id)) found.set(person.apollo_person_id,person)
       }
       if (found.size >= pageSize || data.people.length < pageSize || Number(data.total_entries) <= page*pageSize) break
